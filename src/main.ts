@@ -111,6 +111,7 @@ class Game {
     this.deathTimer = 0;
     s.phaseCompleteFlag = 0;
     s.barrelState.fill(0);
+    s.barrelJumpScored.fill(0);
     s.flameEnemyState.fill(0);
     s.barrelAnimationTimer = 0;
     s.timerEntitySpawn = 0x60;
@@ -156,6 +157,12 @@ class Game {
       case Phase_75M:
         s.setJumpmanX(0x10);
         s.setJumpmanY(0xB7);
+        // CODE_CCA6: init springboard speeds and spawn timer
+        s.timerEntitySpawn = 0x20;
+        for (let i = 1; i < 3; i++) {
+          s.entityUpwardSubSpeed[i] = 0x50;
+          s.entityUpwardSpeed[i] = 0x03;
+        }
         break;
       case Phase_100M:
         s.setJumpmanX(0x78);

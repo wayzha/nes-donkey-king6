@@ -185,36 +185,42 @@ function handleEntityCollisions(s: GameState): void {
   const jx = s.getJumpmanX();
   const jy = s.getJumpmanY();
 
-  // Barrel collisions (25M only for now)
+  // Barrel collisions (25M only)
   if (s.phaseNo === Phase_25M) {
     for (let i = 0; i < MAX_BARRELS; i++) {
       if (s.barrelState[i] === 0) continue;
       const bx = s.getBarrelX(i);
       const by = s.getBarrelY(i);
 
-      // Check jump-over (award points)
-      if (s.jumpmanState === Jumpman_State_Jumping) {
-        const xDist = Math.abs(jx - bx);
-        const yDist = jy - by; // negative means jumpman is above
-        if (xDist < 16 && yDist < -8 && yDist > -24) {
-          addScore(s, 100);
-          continue;
-        }
-      }
-
-      // Check collision
+      // Check collision first (NES: CODE_EFEF → BNE CODE_ECA7)
       if (s.jumpmanState === Jumpman_State_Hammer) {
-        // Hammer destroys barrels
         if (Math.abs(jx - bx) < 16 && Math.abs(jy - by) < 16) {
           s.barrelState[i] = 0;
           s.oamY[12 + i * 4] = 0xFF;
           addScore(s, 300);
         }
-      } else {
-        if (boxOverlap(jx + 5, jy + 1, 12, 9, bx + 5, by + 5, 10, 10)) {
-          s.jumpmanState = Jumpman_State_Dead;
-          return;
+        continue;
+      }
+
+      if (boxOverlap(jx + 5, jy + 1, 12, 9, bx + 5, by + 5, 10, 10)) {
+        s.jumpmanState = Jumpman_State_Dead;
+        return;
+      }
+
+      // Check jump-over score (CODE_EC44): only while jumping,
+      // close in X, Jumpman above barrel by < 0x18 pixels
+      if (s.jumpmanState === Jumpman_State_Jumping) {
+        const xDist = Math.abs(jx - bx);
+        const yDist = by - jy; // positive = Jumpman above barrel
+        if (xDist < 8 && yDist > 0 && yDist < 0x18) {
+          if (!s.barrelJumpScored[i]) {
+            s.barrelJumpScored[i] = 1;
+            addScore(s, 100);
+          }
         }
+      } else {
+        // Reset scored flag when not jumping
+        s.barrelJumpScored[i] = 0;
       }
     }
   }

@@ -158,6 +158,7 @@ export class GameState {
   lostALifeFlag = 0;
 
   barrelAnimationTimer = 0;
+  barrelJumpScored: Uint8Array = new Uint8Array(MAX_BARRELS); // prevent repeated jump-over scoring
   barrelVertTossHorzMovementDir: Uint8Array = new Uint8Array(MAX_BARRELS);
   barrelVertTossPattern: Uint8Array = new Uint8Array(MAX_BARRELS);
   barrelVertTossLandingXPos: Uint8Array = new Uint8Array(MAX_BARRELS);
