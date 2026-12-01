@@ -1,6 +1,9 @@
 node_modules/
 dist/
 *.gba
+*.sav
 baseline/framebuffer.bin
 baseline/vram.bin
+baseline/registers.json
 baseline-gameplay/
+tools/mgba-capture-input
