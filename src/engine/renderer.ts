@@ -32,7 +32,7 @@ export class Renderer {
   }
 
   beginPixelMode(): void {
-    this.imageData = this.ctx.createImageData(SCREEN_WIDTH, SCREEN_HEIGHT);
+    this.imageData = this.ctx.getImageData(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   }
 
   endPixelMode(): void {
