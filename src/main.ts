@@ -83,6 +83,9 @@ class Game {
 
   private startGame(): void {
     this.gs.reset();
+    // NES: RNG seed ($0F, $13)
+    this.gs.rng[0] = 0x0F;
+    this.gs.rng[1] = 0x13;
     this.gs.phaseNo = Phase_25M;
     this.gs.loopCount = 0;
     this.gs.jumpmanLives = Jumpman_InitLives;
@@ -193,8 +196,24 @@ class Game {
     this.buildBackground();
   }
 
+  /**
+   * Update RNG bytes each frame. The NES DK "RNG" at $18-$1F is modified
+   * by various game events, but the core update is a simple byte rotation
+   * with XOR feedback, running every NMI. This provides adequate randomness
+   * for barrel ladder choices, flame enemy movement, and springboard spawns.
+   */
+  private updateRNG(): void {
+    const r = this.gs.rng;
+    const feedback = (r[0] ^ r[1] ^ r[5] ^ r[7]) & 0xFF;
+    for (let i = 7; i > 0; i--) {
+      r[i] = r[i - 1];
+    }
+    r[0] = (feedback + 1) & 0xFF;
+  }
+
   update(): void {
     this.input.update();
+    this.updateRNG();
 
     switch (this.screenState) {
       case ScreenState.TITLE:
