@@ -15,8 +15,8 @@ export class Renderer {
     this.canvas = canvas;
     canvas.width = SCREEN_WIDTH;
     canvas.height = SCREEN_HEIGHT;
-    canvas.style.width = `${SCREEN_WIDTH * SCALE}px`;
-    canvas.style.height = `${SCREEN_HEIGHT * SCALE}px`;
+    this.fitToViewport();
+    window.addEventListener('resize', () => this.fitToViewport());
     const ctx = canvas.getContext('2d', { alpha: false })!;
     ctx.imageSmoothingEnabled = false;
     this.ctx = ctx;
@@ -116,5 +116,17 @@ export class Renderer {
 
   getImageData(): ImageData {
     return this.imageData;
+  }
+
+  private fitToViewport(): void {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isMobile = 'ontouchstart' in window;
+    const availH = isMobile ? vh - 170 : vh;
+    const scaleX = Math.floor(vw / SCREEN_WIDTH) || 1;
+    const scaleY = Math.floor(availH / SCREEN_HEIGHT) || 1;
+    const s = Math.max(1, Math.min(scaleX, scaleY));
+    this.canvas.style.width = `${SCREEN_WIDTH * s}px`;
+    this.canvas.style.height = `${SCREEN_HEIGHT * s}px`;
   }
 }
