@@ -222,15 +222,17 @@ export class GameState {
   getJumpmanY(): number { return this.oamY[0]; }
   setJumpmanY(v: number) { this.oamY[0] = v & 0xFF; }
 
-  getBarrelX(i: number): number { return this.oamX[12 + i * 2]; }
-  setBarrelX(i: number, v: number) { this.oamX[12 + i * 2] = v & 0xFF; }
-  getBarrelY(i: number): number { return this.oamY[12 + i * 2]; }
-  setBarrelY(i: number, v: number) { this.oamY[12 + i * 2] = v & 0xFF; }
+  // NES barrel OAM: GetBarrelOAM_EFD5 → (index+3)<<4 bytes = sprite (index+3)*4
+  getBarrelX(i: number): number { return this.oamX[12 + i * 4]; }
+  setBarrelX(i: number, v: number) { this.oamX[12 + i * 4] = v & 0xFF; }
+  getBarrelY(i: number): number { return this.oamY[12 + i * 4]; }
+  setBarrelY(i: number, v: number) { this.oamY[12 + i * 4] = v & 0xFF; }
 
-  getFlameEnemyX(i: number): number { return this.oamX[4 + i * 2]; }
-  setFlameEnemyX(i: number, v: number) { this.oamX[4 + i * 2] = v & 0xFF; }
-  getFlameEnemyY(i: number): number { return this.oamY[4 + i * 2]; }
-  setFlameEnemyY(i: number, v: number) { this.oamY[4 + i * 2] = v & 0xFF; }
+  // NES flame OAM: GetFlameEnemyOAM_EFDD → (index+1)<<4 bytes = sprite (index+1)*4
+  getFlameEnemyX(i: number): number { return this.oamX[4 + i * 4]; }
+  setFlameEnemyX(i: number, v: number) { this.oamX[4 + i * 4] = v & 0xFF; }
+  getFlameEnemyY(i: number): number { return this.oamY[4 + i * 4]; }
+  setFlameEnemyY(i: number, v: number) { this.oamY[4 + i * 4] = v & 0xFF; }
 
   reset(): void {
     this.jumpmanState = Jumpman_State_Grounded;

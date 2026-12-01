@@ -137,7 +137,7 @@ function handleEntityCollisions(s: GameState): void {
         // Hammer destroys barrels
         if (Math.abs(jx - bx) < 16 && Math.abs(jy - by) < 16) {
           s.barrelState[i] = 0;
-          s.oamY[12 + i * 2] = 0xFF;
+          s.oamY[12 + i * 4] = 0xFF;
           addScore(s, 2); // 500 points
         }
       } else {
@@ -158,7 +158,7 @@ function handleEntityCollisions(s: GameState): void {
     if (s.jumpmanState === Jumpman_State_Hammer) {
       if (Math.abs(jx - fx) < 16 && Math.abs(jy - fy) < 16) {
         s.flameEnemyState[i] = 0;
-        s.oamY[4 + i * 2] = 0xFF;
+        s.oamY[4 + i * 4] = 0xFF;
         addScore(s, 2); // 500 points
       }
     } else {

@@ -275,31 +275,31 @@ class Game {
 
   /** Update score, bonus, and lives in the background tilemap.
    *  NES VRAM positions from ScoreVRAMUpdData_C000:
-   *    P1 score: row 1, cols 1-6 ($2021)
-   *    TOP score: row 1, cols 10-15 ($202A)
-   *    Bonus: row 3, cols 25-26 ($2079)
-   *    Lives: row 3, col 3 ($2063) */
+   *    P1 score: $2064 → row 3, cols 4-9 (6 BCD digits)
+   *    TOP score: $2070 → row 3, cols 16-21
+   *    Bonus: $20B7 → row 5, cols 23-26 (2 BCD + "00")
+   *    Lives: $2063 → row 3, col 3 */
   private updateHUD(): void {
     const tm = this.bgTilemap;
     if (!tm) return;
     const s = this.gs;
 
-    // Write BCD score digits (6 digits, row 1, cols 1-6)
-    this.writeBCDToTilemap(tm, 1, 1, s.scoreDisplayPlayer1, 3);
+    // P1 score (6 BCD digits, row 3, cols 4-9)
+    this.writeBCDToTilemap(tm, 3, 4, s.scoreDisplayPlayer1, 3);
 
-    // TOP score (row 1, cols 10-15)
-    this.writeBCDToTilemap(tm, 1, 10, s.scoreDisplayTop, 3);
+    // TOP score (row 3, cols 16-21)
+    this.writeBCDToTilemap(tm, 3, 16, s.scoreDisplayTop, 3);
 
-    // Bonus counter (row 3, cols 23-26 — 2 BCD digits from bonus[0] + "00")
-    if (tm[3]) {
+    // Bonus counter (row 5, cols 23-26: 2 BCD digits from bonus[0] + "00")
+    if (tm[5]) {
       const b0 = s.scoreDisplayBonus[0];
-      tm[3][23] = { ...tm[3][23], tile: (b0 >> 4) & 0x0F };
-      tm[3][24] = { ...tm[3][24], tile: b0 & 0x0F };
-      tm[3][25] = { ...tm[3][25], tile: 0 };
-      tm[3][26] = { ...tm[3][26], tile: 0 };
+      tm[5][23] = { ...tm[5][23], tile: (b0 >> 4) & 0x0F };
+      tm[5][24] = { ...tm[5][24], tile: b0 & 0x0F };
+      tm[5][25] = { ...tm[5][25], tile: 0 };
+      tm[5][26] = { ...tm[5][26], tile: 0 };
     }
 
-    // Lives counter (row 3, col 3 — single digit = Jumpman_Lives)
+    // Lives counter (row 3, col 3)
     if (tm[3]) {
       tm[3][3] = { ...tm[3][3], tile: Math.min(s.jumpmanLives, 9) };
     }
