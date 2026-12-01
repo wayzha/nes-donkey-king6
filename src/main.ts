@@ -1,21 +1,43 @@
 import { Renderer } from './engine/renderer';
 import { Input } from './engine/input';
 import { Sound } from './engine/sound';
-import { GameState } from './engine/constants';
+import { ScreenState } from './engine/constants';
 import { TitleScreen } from './screens/title';
-import { GameLevel } from './game/game-level';
+import { GameState } from './game/state';
+import { runGameplay } from './game/gameplay';
+import { createNametable, decodeVRAMLayout, nametableToTilemap } from './engine/nametable';
+import { Layout_Phase25M, Layout_Phase75M, Layout_Phase100M, Layout_HUD } from './data/layouts';
+import type { TileEntry } from './engine/tile-engine';
+import { drawEntity16x16 } from './engine/sprite-draw';
+import { getDKTilemap, DK_Frame_Stationary } from './game/dk';
+import {
+  Input_Up, Input_Down, Input_Left, Input_Right,
+  Input_A, Input_Start,
+  Phase_25M, Phase_75M, Phase_100M,
+  Jumpman_InitLives,
+  Jumpman_State_Dead,
+  Jumpman_State_Grounded,
+  Jumpman_State_Jumping,
+  OAMProp_Palette0,
+  Jumpman_GFXFrame_Stand,
+  Jumpman_OAM_Slot,
+  DonkeyKong_OAM_Slot,
+} from './data/constants';
+import {
+  InitialBonusScore,
+  PhaseCompletePlatformIndex,
+} from './data/level-tables';
 
 class Game {
   private renderer: Renderer;
   private input: Input;
   private sound: Sound;
-  private state = GameState.TITLE;
+  private screenState = ScreenState.TITLE;
   private titleScreen: TitleScreen;
-  private gameLevel: GameLevel | null = null;
-  private levelClearTimer = 0;
-  private currentLevel = 1;
-  private totalScore = 0;
-  private lives = 3;
+  private gs: GameState;
+  private gameOverTimer = 0;
+  private deathTimer = 0;
+  private bgTilemap: TileEntry[][] | null = null;
 
   constructor() {
     const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -23,61 +45,217 @@ class Game {
     this.input = new Input();
     this.sound = new Sound();
     this.titleScreen = new TitleScreen();
+    this.gs = new GameState();
   }
 
-  private startLevel(): void {
-    this.gameLevel = new GameLevel(this.currentLevel, this.totalScore, this.lives);
-    this.state = GameState.PLAYING;
+  private mapInput(): void {
+    const s = this.gs;
+    const prev = s.controllerInput;
+    let bits = 0;
+    if (this.input.right) bits |= Input_Right;
+    if (this.input.left) bits |= Input_Left;
+    if (this.input.down) bits |= Input_Down;
+    if (this.input.up) bits |= Input_Up;
+    if (this.input.jump) bits |= Input_A;
+    if (this.input.start) bits |= Input_Start;
+    s.controllerInputPrevious = prev;
+    s.controllerInput = bits;
+
+    // CODE_D175 — GetPlayerInput: update direction and check jump trigger
+    const dirBits = bits & 0x0F;
+    s.direction = dirBits;
+    // Only update directionHorz when actually pressing left/right
+    if (dirBits === Input_Left || dirBits === Input_Right) {
+      s.directionHorz = dirBits;
+    }
+
+    // Jump trigger: if grounded and A pressed → set jumping state
+    if (s.jumpmanState === Jumpman_State_Grounded) {
+      if (bits & Input_A) {
+        s.jumpmanState = Jumpman_State_Jumping;
+        s.jumpmanJumpedFlag = 0; // first frame of jump
+        s.entityGravityInitFlag[0] = 0; // reset gravity
+      }
+    }
+  }
+
+  private startGame(): void {
+    this.gs.reset();
+    this.gs.phaseNo = Phase_25M;
+    this.gs.loopCount = 0;
+    this.gs.jumpmanLives = Jumpman_InitLives;
+    this.gs.gameControlFlag = 1;
+    this.gs.titleScreenFlag = 0;
+    this.screenState = ScreenState.PLAYING;
+    this.initPhase();
+  }
+
+  private buildBackground(): void {
+    const nt = createNametable();
+    let layoutData: number[];
+    switch (this.gs.phaseNo) {
+      case Phase_25M: layoutData = Layout_Phase25M; break;
+      case Phase_75M: layoutData = Layout_Phase75M; break;
+      case Phase_100M: layoutData = Layout_Phase100M; break;
+      default: layoutData = Layout_Phase25M; break;
+    }
+    decodeVRAMLayout(layoutData, nt);
+    decodeVRAMLayout(Layout_HUD, nt);
+    this.bgTilemap = nametableToTilemap(nt);
+  }
+
+  private initPhase(): void {
+    const s = this.gs;
+    this.deathTimer = 0;
+    s.phaseCompleteFlag = 0;
+    s.barrelState.fill(0);
+    s.flameEnemyState.fill(0);
+    s.barrelAnimationTimer = 0;
+    s.timerEntitySpawn = 0x60;
+    s.flameState = 0;
+    s.jumpmanHeldHammerIndex = 0;
+    s.hammerDestroyingEnemy = 0;
+    s.kongDefeatedFlag = 0;
+    s.removedBoltCount = 0;
+    s.boltRemovedFlag.fill(0);
+    s.jumpmanTimingCounter = 0;
+    s.entityTimingCounter = 0;
+
+    const bonusIdx = Math.min(s.loopCount, 3);
+    s.scoreDisplayBonus = [InitialBonusScore[bonusIdx], 0];
+
+    switch (s.phaseNo) {
+      case Phase_25M:
+        s.setJumpmanX(0x30);
+        s.setJumpmanY(0xC7);
+        break;
+      case Phase_75M:
+        s.setJumpmanX(0x10);
+        s.setJumpmanY(0xB7);
+        break;
+      case Phase_100M:
+        s.setJumpmanX(0x78);
+        s.setJumpmanY(0xC7);
+        break;
+    }
+    s.jumpmanState = Jumpman_State_Grounded;
+    s.jumpmanGFXFrame = Jumpman_GFXFrame_Stand;
+    s.jumpmanOnPlatformFlag = 1;
+    s.jumpmanCurrentPlatformIndex = 1;
+
+    // Set jump upward speed (from phase init at CC50)
+    s.entityUpwardSpeed[0] = 0x01;
+    s.entityUpwardSubSpeed[0] = 0x58;
+    s.entityGravityInitFlag[0] = 0;
+    s.entityDownwardSpeed[0] = 0;
+    s.entityDownwardSubSpeed[0] = 0;
+    s.jumpmanJumpedFlag = 0;
+    s.jumpmanLandingFrameCounter = 0;
+    s.jumpmanAirMoveFlag = 0;
+
+    s.oamY.fill(0xFF);
+    s.oamTile.fill(0);
+    s.oamProp.fill(0);
+    s.oamX.fill(0);
+
+    // Draw Jumpman as 2×2 sprite (4 OAM slots)
+    drawEntity16x16(s, Jumpman_OAM_Slot, Jumpman_GFXFrame_Stand,
+      s.getJumpmanX(), s.getJumpmanY(), false);
+
+    // Enable DK animation
+    s.kongAnimationFlag = 1;
+    s.kongGFXFrameCode = 0x02; // stationary
+    s.timerKongAnimation = 0x25;
+
+    this.buildBackground();
   }
 
   update(): void {
     this.input.update();
 
-    switch (this.state) {
-      case GameState.TITLE:
+    switch (this.screenState) {
+      case ScreenState.TITLE:
         this.titleScreen.render(this.renderer);
         if (this.input.isJustPressed(['Enter'])) {
-          this.currentLevel = 1;
-          this.totalScore = 0;
-          this.lives = 3;
-          this.startLevel();
+          this.startGame();
         }
         break;
 
-      case GameState.PLAYING:
-        if (this.gameLevel) {
-          this.gameLevel.update(this.input, this.sound);
-          this.gameLevel.render(this.renderer);
-
-          if (this.gameLevel.isComplete()) {
-            this.totalScore = this.gameLevel.getScore();
-            this.currentLevel++;
-            if (this.currentLevel > 4) this.currentLevel = 1;
-            this.startLevel();
-          }
-
-          if (this.gameLevel.isDead()) {
-            this.lives = this.gameLevel.getLives();
-            this.totalScore = this.gameLevel.getScore();
-            if (this.lives <= 0) {
-              this.state = GameState.GAME_OVER;
-              this.levelClearTimer = 180;
-            } else {
-              this.startLevel();
-            }
-          }
-        }
+      case ScreenState.PLAYING:
+        this.mapInput();
+        this.updateGameplay();
+        this.renderGameplay();
         break;
 
-      case GameState.GAME_OVER:
+      case ScreenState.GAME_OVER:
         this.renderer.clear();
         this.renderer.flush();
-        this.levelClearTimer--;
-        if (this.levelClearTimer <= 0) {
-          this.state = GameState.TITLE;
+        this.gameOverTimer--;
+        if (this.gameOverTimer <= 0) {
+          this.screenState = ScreenState.TITLE;
         }
         break;
     }
+  }
+
+  private updateGameplay(): void {
+    const s = this.gs;
+    if (s.pauseFlag) return;
+    if (!s.gameControlFlag) return;
+    if (s.phaseCompleteFlag) {
+      this.handlePhaseComplete();
+      return;
+    }
+
+    // Handle death animation delay
+    if (s.jumpmanState === Jumpman_State_Dead) {
+      if (this.deathTimer === 0) {
+        this.deathTimer = 90; // ~1.5 seconds death animation
+      }
+      this.deathTimer--;
+      if (this.deathTimer <= 0) {
+        this.deathTimer = 0;
+        s.jumpmanLives--;
+        if (s.jumpmanLives <= 0) {
+          this.screenState = ScreenState.GAME_OVER;
+          this.gameOverTimer = 180;
+        } else {
+          this.initPhase();
+        }
+      }
+      this.renderGameplay();
+      return;
+    }
+
+    runGameplay(s);
+  }
+
+  private handlePhaseComplete(): void {
+    const s = this.gs;
+    s.timerTransition--;
+    if (s.timerTransition <= 0) {
+      switch (s.phaseNo) {
+        case Phase_25M: s.phaseNo = Phase_75M; break;
+        case Phase_75M: s.phaseNo = Phase_100M; break;
+        case Phase_100M:
+          s.phaseNo = Phase_25M;
+          s.loopCount++;
+          break;
+      }
+      this.initPhase();
+    }
+  }
+
+  private renderGameplay(): void {
+    const r = this.renderer;
+    r.clear();
+
+    if (this.bgTilemap) {
+      r.drawTilemap(this.bgTilemap, 0, 0);
+    }
+
+    r.renderOam(this.gs);
+    r.flush();
   }
 
   run(): void {

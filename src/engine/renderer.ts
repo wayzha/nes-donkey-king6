@@ -4,6 +4,7 @@ import {
   BG_PALETTES, OBJ_PALETTES,
   type Palette, type SpriteFrame, type TileEntry,
 } from './tile-engine';
+import type { GameState } from '../game/state';
 
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
@@ -82,6 +83,29 @@ export class Renderer {
         data[idx + 2] = b;
         data[idx + 3] = 255;
       }
+    }
+  }
+
+  drawOamSprite(
+    tileIndex: number, paletteIndex: number,
+    x: number, y: number,
+    flipH = false, flipV = false
+  ): void {
+    if (y >= 0xEF) return;
+    renderTile(this.imageData, tileIndex, OBJ_PALETTES[paletteIndex], x, y + 1, flipH, flipV, true);
+  }
+
+  renderOam(gs: GameState): void {
+    for (let i = 63; i >= 0; i--) {
+      const y = gs.oamY[i];
+      if (y >= 0xEF) continue;
+      const tile = gs.oamTile[i];
+      const prop = gs.oamProp[i];
+      const x = gs.oamX[i];
+      const palette = prop & 0x03;
+      const flipH = !!(prop & 0x40);
+      const flipV = !!(prop & 0x80);
+      renderTile(this.imageData, tile, OBJ_PALETTES[palette], x, y + 1, flipH, flipV, true);
     }
   }
 

@@ -40,4 +40,5 @@ export class Input {
   get down(): boolean { return this.isDown(KEYS.DOWN); }
   get jump(): boolean { return this.isJustPressed(KEYS.JUMP); }
   get start(): boolean { return this.isJustPressed(KEYS.START); }
+  get select(): boolean { return this.isJustPressed(KEYS.SELECT); }
 }

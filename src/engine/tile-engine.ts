@@ -49,18 +49,21 @@ function getDecodedTiles(): Uint8Array[] {
 export type RGB = [number, number, number];
 export type Palette = [RGB, RGB, RGB, RGB];
 
+// NES 2C02 palette from Layout_Phase25M ($3F00 write)
+// Indices: $0F,$15,$2C,$12 / $0F,$27,$02,$17 / $0F,$30,$36,$06 / $0F,$30,$2C,$24
 export const BG_PALETTES: Palette[] = [
-  [[0,0,0], [255,66,107], [16,239,255], [82,74,255]],
-  [[0,0,0], [255,165,107], [82,33,222], [231,90,16]],
-  [[0,0,0], [255,255,255], [255,222,181], [214,33,33]],
-  [[0,0,0], [255,255,255], [16,239,255], [255,132,222]],
+  [[0,0,0], [160,20,100], [56,180,204], [48,50,236]],
+  [[0,0,0], [212,136,32], [8,16,144], [120,60,0]],
+  [[0,0,0], [236,238,236], [236,180,176], [84,4,0]],
+  [[0,0,0], [236,238,236], [56,180,204], [228,84,236]],
 ];
 
+// OBJ palettes: $0F,$02,$36,$16 / $0F,$30,$27,$24 / $0F,$16,$30,$37 / $0F,$06,$27,$02
 export const OBJ_PALETTES: Palette[] = [
-  [[0,0,0], [82,33,222], [255,222,181], [255,66,41]],
-  [[0,0,0], [255,255,255], [255,165,107], [255,132,222]],
-  [[0,0,0], [255,66,41], [255,255,255], [255,222,189]],
-  [[0,0,0], [214,33,33], [255,165,107], [82,33,222]],
+  [[0,0,0], [8,16,144], [236,180,176], [152,34,32]],
+  [[0,0,0], [236,238,236], [212,136,32], [228,84,236]],
+  [[0,0,0], [152,34,32], [236,238,236], [228,196,144]],
+  [[0,0,0], [84,4,0], [212,136,32], [8,16,144]],
 ];
 
 export const BG_EXTENDED_COLORS: Record<number, RGB> = {
@@ -165,7 +168,7 @@ export function renderTilemap(
   for (let r = startRow; r < startRow + rows && r < tilemap.length; r++) {
     for (let c = startCol; c < startCol + cols && c < tilemap[r].length; c++) {
       const entry = tilemap[r][c];
-      if (entry.tile === 0 && entry.palette === 0) continue; // skip empty
+      if (entry.tile === 0x24) continue; // Tile_Empty ($24) — skip rendering
       const palette = BG_PALETTES[entry.palette];
       const x = offsetX + (c - startCol) * 8;
       const y = offsetY + (r - startRow) * 8;

@@ -1,0 +1,213 @@
+import { GameState } from './state';
+import { handleBonusCounter, updateTimers, addScore } from './scoring';
+import { handleJumpmanState } from './jumpman';
+import { handleBarrels } from './barrels';
+import { handleDonkeyKong, handlePauline } from './dk';
+import {
+  Phase_25M, Phase_75M, Phase_100M,
+  Jumpman_State_Dead, Jumpman_State_Hammer, Jumpman_State_Jumping,
+  Input_Start,
+  MAX_BARRELS, MAX_FLAME_ENEMIES,
+} from '../data/constants';
+import {
+  PhaseCompletePlatformIndex,
+  EntityHitbox_Small,
+  EntityHitbox_Medium,
+  OilFlameHitbox,
+  DKHitbox,
+  LiftEndHitbox,
+  MiscHitboxPositions,
+} from '../data/level-tables';
+
+// CODE_CE7C: main gameplay frame handler
+// Calls all subsystems in the order specified by the NMI handler
+export function runGameplay(s: GameState): void {
+  if (s.demoActive) {
+    runDemoMode(s);
+  }
+
+  if (!s.gameControlFlag) return;
+
+  if (s.phaseCompleteFlag) return;
+
+  handlePause(s);
+  if (s.pauseFlag) return;
+
+  processScoreSprites(s);
+
+  if (s.jumpmanState === Jumpman_State_Dead) {
+    return;
+  }
+
+  checkPhaseComplete(s);
+  if (s.phaseCompleteFlag) return;
+
+  handleBonusCounter(s);
+
+  handleJumpmanState(s);
+  handleDonkeyKong(s);
+  handlePauline(s);
+  handleBarrels(s);
+
+  handleEntityCollisions(s);
+
+  updateTimers(s);
+}
+
+// HandlePause: check start button, toggle pause
+function handlePause(s: GameState): void {
+  const startPressed = !!(s.controllerInput & Input_Start);
+  const startWasPressed = !!(s.controllerInputPrevious & Input_Start);
+
+  if (startPressed && !startWasPressed) {
+    if (s.pauseFlag) {
+      s.pauseFlag = 0;
+      s.pauseTimer = 0;
+    } else {
+      s.pauseFlag = 1;
+    }
+  }
+}
+
+// ProcessScoreSprites: update/erase score popup sprites based on timerScore
+function processScoreSprites(s: GameState): void {
+  for (let i = 0; i < 2; i++) {
+    if (s.timerScore[i] > 0) {
+      // Score sprite visible
+    } else {
+      // Hide score sprites when timer expires
+      const slot = 48 + i * 2;
+      if (slot < 64) {
+        s.oamY[slot] = 0xFF;
+        s.oamY[slot + 1] = 0xFF;
+      }
+    }
+  }
+}
+
+// CODE_D04C: check if Jumpman reached the goal platform (or all bolts removed in 100M)
+function checkPhaseComplete(s: GameState): void {
+  if (s.phaseCompleteFlag) return;
+
+  if (s.phaseNo === Phase_100M) {
+    // 100M: check if all bolts removed
+    for (let i = 0; i < 7; i++) {
+      if (s.boltRemovedFlag[i] === 0) return;
+    }
+    s.phaseCompleteFlag = 1;
+    s.timerPhaseEnd = 0x60;
+    return;
+  }
+
+  if (!s.jumpmanOnPlatformFlag) return;
+
+  const phaseIdx = s.phaseNo - 1;
+  if (phaseIdx >= 0 && phaseIdx < PhaseCompletePlatformIndex.length) {
+    if (s.jumpmanCurrentPlatformIndex >= PhaseCompletePlatformIndex[phaseIdx]) {
+      s.phaseCompleteFlag = 1;
+      s.timerPhaseEnd = 0x60;
+    }
+  }
+}
+
+// Entity collision: check barrels/flames vs Jumpman
+function handleEntityCollisions(s: GameState): void {
+  if (s.jumpmanState === Jumpman_State_Dead) return;
+
+  const jx = s.getJumpmanX();
+  const jy = s.getJumpmanY();
+
+  // Barrel collisions (25M only for now)
+  if (s.phaseNo === Phase_25M) {
+    for (let i = 0; i < MAX_BARRELS; i++) {
+      if (s.barrelState[i] === 0) continue;
+      const bx = s.getBarrelX(i);
+      const by = s.getBarrelY(i);
+
+      // Check jump-over (award points)
+      if (s.jumpmanState === Jumpman_State_Jumping) {
+        const xDist = Math.abs(jx - bx);
+        const yDist = jy - by; // negative means jumpman is above
+        if (xDist < 16 && yDist < -8 && yDist > -24) {
+          addScore(s, 0); // 100 points for jumping over
+          continue;
+        }
+      }
+
+      // Check collision
+      if (s.jumpmanState === Jumpman_State_Hammer) {
+        // Hammer destroys barrels
+        if (Math.abs(jx - bx) < 16 && Math.abs(jy - by) < 16) {
+          s.barrelState[i] = 0;
+          s.oamY[12 + i * 2] = 0xFF;
+          addScore(s, 2); // 500 points
+        }
+      } else {
+        if (boxOverlap(jx + 5, jy + 1, 12, 9, bx + 5, by + 5, 10, 10)) {
+          s.jumpmanState = Jumpman_State_Dead;
+          return;
+        }
+      }
+    }
+  }
+
+  // Flame enemy collisions
+  for (let i = 0; i < MAX_FLAME_ENEMIES; i++) {
+    if (s.flameEnemyState[i] === 0) continue;
+    const fx = s.getFlameEnemyX(i);
+    const fy = s.getFlameEnemyY(i);
+
+    if (s.jumpmanState === Jumpman_State_Hammer) {
+      if (Math.abs(jx - fx) < 16 && Math.abs(jy - fy) < 16) {
+        s.flameEnemyState[i] = 0;
+        s.oamY[4 + i * 2] = 0xFF;
+        addScore(s, 2); // 500 points
+      }
+    } else {
+      if (boxOverlap(jx + 5, jy + 1, 12, 9, fx + 4, fy + 4, 12, 13)) {
+        s.jumpmanState = Jumpman_State_Dead;
+        return;
+      }
+    }
+  }
+
+  // Oil flame collision (25M)
+  if (s.phaseNo === Phase_25M && s.flameState >= 2) {
+    const ox = MiscHitboxPositions[0];
+    const oy = MiscHitboxPositions[1];
+    if (boxOverlap(jx + 5, jy + 1, 12, 9, ox, oy, 0x10, 0x08)) {
+      s.jumpmanState = Jumpman_State_Dead;
+      return;
+    }
+  }
+
+  // DK collision (can't kill DK, only matters for death)
+  const dkX = MiscHitboxPositions[6];
+  const dkY = MiscHitboxPositions[7];
+  if (s.phaseNo !== Phase_100M) {
+    if (boxOverlap(jx + 5, jy + 1, 12, 9, dkX, dkY, 0x2A, 0x20)) {
+      s.jumpmanState = Jumpman_State_Dead;
+      return;
+    }
+  }
+
+  // Lift ends (75M)
+  if (s.phaseNo === Phase_75M) {
+    const lx = MiscHitboxPositions[4];
+    const ly = MiscHitboxPositions[5];
+    if (boxOverlap(jx + 5, jy + 1, 12, 9, lx, ly, 0x60, 0x10)) {
+      s.jumpmanState = Jumpman_State_Dead;
+      return;
+    }
+  }
+}
+
+function boxOverlap(
+  x1: number, y1: number, w1: number, h1: number,
+  x2: number, y2: number, w2: number, h2: number
+): boolean {
+  return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+}
+
+function runDemoMode(_s: GameState): void {
+}
