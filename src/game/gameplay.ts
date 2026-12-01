@@ -36,16 +36,17 @@ export function runGameplay(s: GameState): void {
 
   processScoreSprites(s);
 
-  if (s.jumpmanState === Jumpman_State_Dead) {
-    return;
+  const dead = s.jumpmanState === Jumpman_State_Dead;
+
+  if (!dead) {
+    checkPhaseComplete(s);
+    if (s.phaseCompleteFlag) return;
+
+    handleBonusCounter(s);
+
+    handleJumpmanState(s);
   }
 
-  checkPhaseComplete(s);
-  if (s.phaseCompleteFlag) return;
-
-  handleBonusCounter(s);
-
-  handleJumpmanState(s);
   handleDonkeyKong(s);
   handlePauline(s);
 
@@ -57,7 +58,9 @@ export function runGameplay(s: GameState): void {
   // RunOilBarrelFlame_E19A: oil drum flame init + animation (25M only, after barrels)
   runOilBarrelFlame(s);
 
-  handleEntityCollisions(s);
+  if (!dead) {
+    handleEntityCollisions(s);
+  }
 
   updateTimers(s);
 }

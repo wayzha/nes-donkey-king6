@@ -232,22 +232,21 @@ class Game {
     if (s.jumpmanState === Jumpman_State_Dead) {
       if (this.deathTimer === 0) {
         this.deathTimer = 90;
-        // Freeze all barrels
-        s.barrelState.fill(0);
       }
       this.deathTimer--;
 
       // Death animation: tumble for first 60 frames, then show dead pose
       const remaining = this.deathTimer;
       if (remaining > 30) {
-        // Tumble animation: rotate through flip states every 8 frames
         const phase = Math.floor((90 - remaining) / 8) % 4;
         const flipH = (phase === 1 || phase === 2);
         drawEntity16x16(s, Jumpman_OAM_Slot, 0x6C, s.getJumpmanX(), s.getJumpmanY(), flipH);
       } else if (remaining > 0) {
-        // Final death pose
         drawEntity16x16(s, Jumpman_OAM_Slot, 0x7C, s.getJumpmanX(), s.getJumpmanY(), false);
       }
+
+      // NES: barrels/flames continue during death animation
+      runGameplay(s);
 
       if (this.deathTimer <= 0) {
         this.deathTimer = 0;

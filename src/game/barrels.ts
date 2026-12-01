@@ -333,7 +333,7 @@ function handleBarrelHorzMovement(s: GameState): void {
   const plat = getEntitysPlatform(s, by);
   s.barrelCurrentPlatformIndex[i] = plat & 0xFF;
 
-  bx = (plat & 1) !== 0 ? (bx + 1) & 0xFF : (bx - 1) & 0xFF;
+  bx = (plat & 1) === 0 ? (bx + 1) & 0xFF : (bx - 1) & 0xFF;
 
   s.barrelShiftDownFlag[i] = checkShiftX(s, bx);
   by = (by + getYShift(s)) & 0xFF;
@@ -534,7 +534,9 @@ function handleBarrelVertToss(s: GameState): void {
       : VertToss_StraightDown_Y;
 
     const sp             = barrelOAMSprite(i);
-    const [hit, platIdx] = checkPlatformHit(s.oamY[sp], yTable);
+    // NES: Y is incremented BEFORE the platform check (CODE_DE1A: ADC OAM_Y)
+    const nextY          = (s.oamY[sp] + 1) & 0xFF;
+    const [hit, platIdx] = checkPlatformHit(nextY, yTable);
 
     if (hit) {
       if (platIdx === 4) {
