@@ -410,6 +410,11 @@ class Game {
   }
 }
 
+import { getDecodedTiles, BG_PALETTES, OBJ_PALETTES } from './engine/tile-engine';
+
 const game = new Game();
 (window as any)._game = game;
+(window as any)._tiles = getDecodedTiles();
+(window as any)._bgPal = BG_PALETTES;
+(window as any)._objPal = OBJ_PALETTES;
 game.run();

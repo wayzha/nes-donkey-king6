@@ -106,7 +106,8 @@ export class Renderer {
       const palette = prop & 0x03;
       const flipH = !!(prop & 0x40);
       const flipV = !!(prop & 0x80);
-      renderTile(this.imageData, tile, OBJ_PALETTES[palette], x, y + 1, flipH, flipV, true);
+      const behindBG = !!(prop & 0x20);
+      renderTile(this.imageData, tile, OBJ_PALETTES[palette], x, y + 1, flipH, flipV, true, behindBG);
     }
   }
 

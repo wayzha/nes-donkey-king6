@@ -79,9 +79,10 @@ function barrelOAMSprite(i: number): number {
 function drawBarrelOAM(s: GameState, sp: number, x: number, y: number, tile: number, prop: number): void {
   const x8 = (x + 8) & 0xFF;
   const y8 = (y + 8) & 0xFF;
+  // Column-major order: slot+0=top-left, slot+1=bottom-left, slot+2=top-right, slot+3=bottom-right
   s.oamY[sp]     = y;    s.oamTile[sp]     = tile;     s.oamProp[sp]     = prop; s.oamX[sp]     = x;
-  s.oamY[sp + 1] = y;    s.oamTile[sp + 1] = tile + 1; s.oamProp[sp + 1] = prop; s.oamX[sp + 1] = x8;
-  s.oamY[sp + 2] = y8;   s.oamTile[sp + 2] = tile + 2; s.oamProp[sp + 2] = prop; s.oamX[sp + 2] = x;
+  s.oamY[sp + 1] = y8;   s.oamTile[sp + 1] = tile + 1; s.oamProp[sp + 1] = prop; s.oamX[sp + 1] = x;
+  s.oamY[sp + 2] = y;    s.oamTile[sp + 2] = tile + 2; s.oamProp[sp + 2] = prop; s.oamX[sp + 2] = x8;
   s.oamY[sp + 3] = y8;   s.oamTile[sp + 3] = tile + 3; s.oamProp[sp + 3] = prop; s.oamX[sp + 3] = x8;
 }
 

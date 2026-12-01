@@ -49,30 +49,66 @@ function getDecodedTiles(): Uint8Array[] {
 export type RGB = [number, number, number];
 export type Palette = [RGB, RGB, RGB, RGB];
 
-// NES 2C02 palette from Layout_Phase25M ($3F00 write)
-// Indices: $0F,$15,$2C,$12 / $0F,$27,$02,$17 / $0F,$30,$36,$06 / $0F,$30,$2C,$24
-export const BG_PALETTES: Palette[] = [
-  [[0,0,0], [160,20,100], [56,180,204], [48,50,236]],
-  [[0,0,0], [212,136,32], [8,16,144], [120,60,0]],
-  [[0,0,0], [236,238,236], [236,180,176], [84,4,0]],
-  [[0,0,0], [236,238,236], [56,180,204], [228,84,236]],
+// Mesen default NES 2C02 master palette (64 entries, indexed $00–$3F)
+export const NES_MASTER_PALETTE: RGB[] = [
+  // $00–$0F
+  [102,102,102],[0,42,136],[20,18,167],[59,0,164],
+  [92,0,126],[110,0,64],[108,7,0],[86,29,0],
+  [51,53,0],[11,72,0],[0,82,0],[0,79,8],
+  [0,64,77],[0,0,0],[0,0,0],[0,0,0],
+  // $10–$1F
+  [173,173,173],[21,95,217],[66,64,255],[117,39,254],
+  [160,26,204],[183,30,123],[181,49,32],[153,78,0],
+  [107,109,0],[56,135,0],[13,148,0],[0,144,50],
+  [0,124,141],[0,0,0],[0,0,0],[0,0,0],
+  // $20–$2F
+  [255,255,255],[100,176,255],[146,144,255],[198,118,255],
+  [242,106,255],[254,110,205],[254,129,112],[234,158,34],
+  [188,190,0],[136,216,0],[92,228,48],[69,224,130],
+  [72,205,222],[79,79,79],[0,0,0],[0,0,0],
+  // $30–$3F
+  [255,255,255],[192,223,255],[211,210,255],[232,200,255],
+  [251,194,255],[254,196,234],[255,204,197],[247,216,165],
+  [228,229,148],[211,236,148],[192,238,178],[180,238,210],
+  [190,230,251],[196,196,196],[0,0,0],[0,0,0],
 ];
 
-// OBJ palettes: $0F,$02,$36,$16 / $0F,$30,$27,$24 / $0F,$16,$30,$37 / $0F,$06,$27,$02
-export const OBJ_PALETTES: Palette[] = [
-  [[0,0,0], [8,16,144], [236,180,176], [152,34,32]],
-  [[0,0,0], [236,238,236], [212,136,32], [228,84,236]],
-  [[0,0,0], [152,34,32], [236,238,236], [228,196,144]],
-  [[0,0,0], [84,4,0], [212,136,32], [8,16,144]],
+function buildPalettes(indices: number[][]): Palette[] {
+  return indices.map(idx =>
+    idx.map(i => NES_MASTER_PALETTE[i]) as unknown as Palette
+  );
+}
+
+// 25M palette indices (from Layout_Phase25M $3F00 writes)
+const BG_INDICES_25M: number[][] = [
+  [0x0F, 0x15, 0x2C, 0x12],
+  [0x0F, 0x27, 0x02, 0x17],
+  [0x0F, 0x30, 0x36, 0x06],
+  [0x0F, 0x30, 0x2C, 0x24],
 ];
+const OBJ_INDICES_25M: number[][] = [
+  [0x0F, 0x02, 0x36, 0x16],
+  [0x0F, 0x30, 0x27, 0x24],
+  [0x0F, 0x16, 0x30, 0x37],
+  [0x0F, 0x06, 0x27, 0x02],
+];
+
+export let BG_PALETTES: Palette[] = buildPalettes(BG_INDICES_25M);
+export let OBJ_PALETTES: Palette[] = buildPalettes(OBJ_INDICES_25M);
+
+/** Update BG and OBJ palettes from NES palette index arrays (for phase changes). */
+export function setPalettes(bgIndices: number[][], objIndices: number[][]): void {
+  BG_PALETTES = buildPalettes(bgIndices);
+  OBJ_PALETTES = buildPalettes(objIndices);
+}
 
 export const BG_EXTENDED_COLORS: Record<number, RGB> = {
-  9: [107,107,107],
-  10: [156,156,156],
-  11: [132,255,255],
-  12: [255,255,255],
-  13: [255,255,0],
-  14: [255,0,0],
+  9:  NES_MASTER_PALETTE[0x00],  // medium gray
+  10: NES_MASTER_PALETTE[0x10],  // light gray
+  11: NES_MASTER_PALETTE[0x2C],  // cyan
+  12: NES_MASTER_PALETTE[0x20],  // white
+  13: NES_MASTER_PALETTE[0x28],  // yellow-green
+  14: NES_MASTER_PALETTE[0x16],  // red
 };
 
 // ============================================================
@@ -107,7 +143,8 @@ export function renderTile(
   palette: Palette,
   x: number, y: number,
   flipH = false, flipV = false,
-  transparentZero = false
+  transparentZero = false,
+  behindBG = false
 ): void {
   const tiles = getDecodedTiles();
   if (tileIndex < 0 || tileIndex >= 512) return;
@@ -122,11 +159,12 @@ export function renderTile(
       const srcCol = flipH ? 7 - col : col;
       const colorIdx = tile[srcRow * 8 + srcCol];
       if (transparentZero && colorIdx === 0) continue;
-      const [r, g, b] = palette[colorIdx];
       const px = x + col;
       const py = y + row;
       if (px >= 0 && px < w && py >= 0 && py < h) {
         const idx = (py * w + px) * 4;
+        if (behindBG && (data[idx] > 0 || data[idx + 1] > 0 || data[idx + 2] > 0)) continue;
+        const [r, g, b] = palette[colorIdx];
         data[idx] = r;
         data[idx + 1] = g;
         data[idx + 2] = b;
