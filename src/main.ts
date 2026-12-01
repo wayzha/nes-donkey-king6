@@ -202,6 +202,8 @@ class Game {
 
       case ScreenState.GAME_OVER:
         this.renderer.clear();
+        // Draw "GAME OVER" text centered on screen
+        this.drawGameOverText();
         this.renderer.flush();
         this.gameOverTimer--;
         if (this.gameOverTimer <= 0) {
@@ -303,6 +305,11 @@ class Game {
     if (tm[5]) {
       tm[5][21] = { ...tm[5][21], tile: Math.min(s.jumpmanLives, 9) };
     }
+
+    // Level/loop counter ($20BC → row 5, col 28)
+    if (tm[5]) {
+      tm[5][28] = { ...tm[5][28], tile: Math.min(s.loopCount + 1, 9) };
+    }
   }
 
   /** Write 3 BCD bytes (6 digits) to tilemap at given row/col. */
@@ -346,6 +353,17 @@ class Game {
           entry.palette = 1; // DK uses BG palette 1 (brown/orange)
         }
       }
+    }
+  }
+
+  private drawGameOverText(): void {
+    const r = this.renderer;
+    // "GAME OVER" using PT1 tile indices: G=$10, A=$0A, M=$16, E=$0E, space=$24, O=$18, V=$1F, E=$0E, R=$1B
+    const tiles = [0x10, 0x0A, 0x16, 0x0E, 0x24, 0x18, 0x1F, 0x0E, 0x1B];
+    const startX = (256 - tiles.length * 8) >> 1; // center horizontally
+    const y = 112; // center vertically
+    for (let i = 0; i < tiles.length; i++) {
+      r.drawBgTile(tiles[i], 2, startX + i * 8, y);
     }
   }
 
