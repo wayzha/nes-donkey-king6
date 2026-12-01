@@ -299,9 +299,9 @@ class Game {
       tm[5][26] = { ...tm[5][26], tile: 0 };
     }
 
-    // Lives counter (row 3, col 3)
-    if (tm[3]) {
-      tm[3][3] = { ...tm[3][3], tile: Math.min(s.jumpmanLives, 9) };
+    // Lives counter ($20B5 → row 5, col 21)
+    if (tm[5]) {
+      tm[5][21] = { ...tm[5][21], tile: Math.min(s.jumpmanLives, 9) };
     }
   }
 
