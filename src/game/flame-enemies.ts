@@ -45,6 +45,12 @@ import {
   FlameEnemy_State_NoGFXShift,
   OAMProp_XFlip,
   MAX_FLAME_ENEMIES,
+  Flame_OAM_Slot,
+  Flame_XPos,
+  Flame_YPos,
+  Flame_GFXFrame_Frame1,
+  Flame_GFXFrame_Frame2,
+  Time_ForFlameAnim,
 } from '../data/constants';
 import {
   BitValueTable,
@@ -85,9 +91,10 @@ const TIMING_EVERY_OTHER = 0x55;
 // ─────────────────────────────────────────────────────────────
 
 /** OAM sprite-index for the primary sprite of flame enemy `i`.
- *  Matches state.ts getFlameEnemyX/Y: slot = FlameEnemy_OAM_Slot(4) + i*2 */
+ *  NES: GetFlameEnemyOAM_EFDD → (index+1)<<4 bytes = OAM entry (index+1)*4.
+ *  Matches state.ts getFlameEnemyX/Y: slot = FlameEnemy_OAM_Slot(4) + i*4 */
 function flameSlot(i: number): number {
-  return 4 + i * 2;
+  return 4 + i * 4;
 }
 
 /** Read X/Y from OAM into local scratch and return them. */
@@ -98,16 +105,20 @@ function entityPosToScratch(s: GameState): [number, number] {
 
 /** Write temp position (and direction flip) back to OAM sprite.
  *  Equivalent to CODE_F082 (no flip) / CODE_F088 (X-flip) + SpriteDrawingEngine_F096.
- *  Also sets secondary sprite tile = tile+1 (NES 2-sprite group).
+ *  Flame enemies are 2-tile-wide × 1-tile-tall ($12 GFX size): two OAM entries
+ *  placed side-by-side horizontally (second tile at X+8).
  */
 function storeToOAM(s: GameState, x: number, y: number, tile: number, xFlip: boolean): void {
   const slot = flameSlot(s.flameEnemyCurrentIndex);
+  const prop = xFlip ? OAMProp_XFlip : 0;
   s.oamX[slot] = x & 0xFF;
   s.oamY[slot] = y & 0xFF;
   s.oamTile[slot] = tile & 0xFF;
+  s.oamProp[slot] = prop;
+  s.oamX[slot + 1] = (x + 8) & 0xFF;
+  s.oamY[slot + 1] = y & 0xFF;
   s.oamTile[slot + 1] = (tile + 1) & 0xFF;
-  s.oamProp[slot] = xFlip ? OAMProp_XFlip : 0;
-  s.oamProp[slot + 1] = xFlip ? OAMProp_XFlip : 0;
+  s.oamProp[slot + 1] = prop;
 }
 
 /** Toggle the flame animation tile for the current sprite slot.
@@ -734,10 +745,13 @@ function spawnInit(s: GameState): void {
     const slot = flameSlot(i);
     s.oamX[slot] = 0x20;
     s.oamY[slot] = 0xB8;
-    s.flameEnemyState[i] = FlameEnemy_State_SpawnFromOil;
     s.oamTile[slot] = FlameEnemy_GFXFrame_Frame1;
-    s.oamTile[slot + 1] = (FlameEnemy_GFXFrame_Frame1 + 1) & 0xFF;
     s.oamProp[slot] = 0;
+    s.oamX[slot + 1] = (0x20 + 8) & 0xFF;
+    s.oamY[slot + 1] = 0xB8;
+    s.oamTile[slot + 1] = (FlameEnemy_GFXFrame_Frame1 + 1) & 0xFF;
+    s.oamProp[slot + 1] = 0;
+    s.flameEnemyState[i] = FlameEnemy_State_SpawnFromOil;
   } else if (s.phaseNo === Phase_100M) {
     // CODE_E564: appear at a random platform position
     let posOffset: number;
@@ -749,14 +763,19 @@ function spawnInit(s: GameState): void {
 
     const rngIdx = ((s.rng[1] & 0x03) * 2 + posOffset) & 0xFF;
     const slot = flameSlot(i);
-    s.oamX[slot] = Phase100M_FlameEnemySpawnPositions[rngIdx];
-    s.oamY[slot] = Phase100M_FlameEnemySpawnPositions[rngIdx + 1];
+    const spawnX = Phase100M_FlameEnemySpawnPositions[rngIdx];
+    const spawnY = Phase100M_FlameEnemySpawnPositions[rngIdx + 1];
+    s.oamX[slot] = spawnX;
+    s.oamY[slot] = spawnY;
+    s.oamProp[slot] = 0;
+    s.oamX[slot + 1] = (spawnX + 8) & 0xFF;
+    s.oamY[slot + 1] = spawnY;
     s.flameEnemyState[i] = FlameEnemy_State_AnimateInPlace;
 
     const tile = FlameEnemy100M_GFXFrame_Frame1;
     s.oamTile[slot] = tile;
     s.oamTile[slot + 1] = (tile + 1) & 0xFF;
-    s.oamProp[slot] = 0;
+    s.oamProp[slot + 1] = 0;
   }
 }
 
@@ -789,6 +808,65 @@ function spawnFromOil(s: GameState): void {
 
   s.oamX[slot] = tempX;
   s.oamY[slot] = tempY;
+  s.oamX[slot + 1] = (tempX + 8) & 0xFF;
+  s.oamY[slot + 1] = tempY;
+}
+
+// ─────────────────────────────────────────────────────────────
+//  RunOilBarrelFlame_E19A — oil drum flame init + animation
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * runOilBarrelFlame — initializes and animates the oil drum flame on 25M.
+ *
+ * When a barrel reaches the oil drum, barrels.ts sets flameState = 1.
+ * This function:
+ *   - flameState === 0: nothing (return)
+ *   - flameState === 1: draw the oil flame sprite at Flame_XPos/Flame_YPos,
+ *     set flameState = 2, start animation timer
+ *   - flameState >= 2: when Timer_FlameAnimation expires, toggle the flame
+ *     animation frame (Frame1 ↔ Frame2), set flameState = 3, restart timer
+ *
+ * Mirrors RunOilBarrelFlame_E19A through RETURN_E1E4.
+ */
+export function runOilBarrelFlame(s: GameState): void {
+  if (s.flameState === 0) return;
+
+  if (s.flameState === 1) {
+    // CODE_E19F: initialize oil flame sprite (1 row, 2 tiles wide)
+    const slot = Flame_OAM_Slot;
+    s.oamX[slot] = Flame_XPos;
+    s.oamY[slot] = Flame_YPos;
+    s.oamTile[slot] = Flame_GFXFrame_Frame1;
+    s.oamProp[slot] = 0;
+    s.oamX[slot + 1] = (Flame_XPos + 8) & 0xFF;
+    s.oamY[slot + 1] = Flame_YPos;
+    s.oamTile[slot + 1] = (Flame_GFXFrame_Frame1 + 1) & 0xFF;
+    s.oamProp[slot + 1] = 0;
+
+    s.flameState = 2;
+    // JMP CODE_E1E0: set animation timer
+    s.timerFlameAnimation = Time_ForFlameAnim;
+    return;
+  }
+
+  // CODE_E1BF: animate the oil drum flame when timer expires
+  if (s.timerFlameAnimation !== 0) return;
+
+  s.flameState = 3;
+
+  // Toggle between Frame1 and Frame2
+  const slot = Flame_OAM_Slot;
+  const curTile = s.oamTile[slot];
+  const newTile = curTile === Flame_GFXFrame_Frame1
+    ? Flame_GFXFrame_Frame2
+    : Flame_GFXFrame_Frame1;
+
+  s.oamTile[slot] = newTile;
+  s.oamTile[slot + 1] = (newTile + 1) & 0xFF;
+
+  // CODE_E1E0: restart animation timer
+  s.timerFlameAnimation = Time_ForFlameAnim;
 }
 
 // ─────────────────────────────────────────────────────────────

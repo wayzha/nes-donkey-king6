@@ -3,6 +3,7 @@ import { handleBonusCounter, updateTimers, addScore } from './scoring';
 import { handleJumpmanState } from './jumpman';
 import { handleBarrels } from './barrels';
 import { handleDonkeyKong, handlePauline } from './dk';
+import { handleFlameSpawning, runOilBarrelFlame } from './flame-enemies';
 import {
   Phase_25M, Phase_75M, Phase_100M,
   Jumpman_State_Dead, Jumpman_State_Hammer, Jumpman_State_Jumping,
@@ -47,7 +48,14 @@ export function runGameplay(s: GameState): void {
   handleJumpmanState(s);
   handleDonkeyKong(s);
   handlePauline(s);
+
+  // CODE_E1E5: flame enemy spawning (all phases, before phase-specific handlers)
+  handleFlameSpawning(s);
+
   handleBarrels(s);
+
+  // RunOilBarrelFlame_E19A: oil drum flame init + animation (25M only, after barrels)
+  runOilBarrelFlame(s);
 
   handleEntityCollisions(s);
 
@@ -158,7 +166,9 @@ function handleEntityCollisions(s: GameState): void {
     if (s.jumpmanState === Jumpman_State_Hammer) {
       if (Math.abs(jx - fx) < 16 && Math.abs(jy - fy) < 16) {
         s.flameEnemyState[i] = 0;
-        s.oamY[4 + i * 4] = 0xFF;
+        const slot = 4 + i * 4;
+        s.oamY[slot] = 0xFF;
+        s.oamY[slot + 1] = 0xFF;
         addScore(s, 300);
       }
     } else {
