@@ -96,14 +96,11 @@ export function renderLevel(renderer: Renderer, level: LevelData): void {
   for (const p of level.platforms) {
     for (let x = p.x; x < p.x + p.width; x++) {
       const y = Math.floor(getPlatformYAtX(p, x));
-      renderer.fillRect(x, y, 1, 4, COLORS.GIRDER);
-      if (x % 8 < 4) {
-        renderer.fillRect(x, y, 1, 2, COLORS.GIRDER);
-        renderer.fillRect(x, y + 2, 1, 2, COLORS.GIRDER_DARK);
-      } else {
-        renderer.fillRect(x, y, 1, 2, COLORS.GIRDER_DARK);
-        renderer.fillRect(x, y + 2, 1, 2, COLORS.GIRDER);
-      }
+      const stripe = (x % 4) < 2;
+      renderer.fillRect(x, y, 1, 1, stripe ? COLORS.GIRDER : COLORS.GIRDER_DARK);
+      renderer.fillRect(x, y + 1, 1, 1, stripe ? COLORS.GIRDER_DARK : COLORS.GIRDER);
+      renderer.fillRect(x, y + 2, 1, 1, stripe ? COLORS.GIRDER : COLORS.GIRDER_DARK);
+      renderer.fillRect(x, y + 3, 1, 1, stripe ? COLORS.GIRDER_DARK : COLORS.GIRDER);
     }
   }
 

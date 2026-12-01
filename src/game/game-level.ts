@@ -89,6 +89,9 @@ export class GameLevel {
   private currentLevel: number;
   private dkAnimTimer = 0;
   private dkThrowFrame = 0;
+  private bonusTimer = 5000;
+  private introTimer = 120;
+  private highScore = 0;
 
   constructor(startLevel = 1, score = 0, lives = 3) {
     this.currentLevel = startLevel;
@@ -156,6 +159,8 @@ export class GameLevel {
     this.cementPies = [];
     this.barrelSpawnTimer = 0;
     this.levelComplete = false;
+    this.bonusTimer = 5000;
+    this.introTimer = 90;
     this.level = this.cloneLevelData(LEVEL_DATA_LIST[(this.currentLevel - 1) % 4]);
     this.hammers = this.level.hammerPositions.map(h => ({
       x: h.x, y: h.y, collected: false,
@@ -174,9 +179,18 @@ export class GameLevel {
   update(input: Input, sound: Sound): void {
     this.frameCount++;
 
+    if (this.introTimer > 0) {
+      this.introTimer--;
+      return;
+    }
+
     if (this.mario.dead) {
       this.deathTimer++;
       return;
+    }
+
+    if (this.frameCount % 60 === 0 && this.bonusTimer > 0) {
+      this.bonusTimer -= 100;
     }
 
     if (this.isLevel3()) updateElevators((this.level as any).elevators);
@@ -512,7 +526,8 @@ export class GameLevel {
     const p = this.level.paulinePosition;
     if (Math.abs(this.mario.x - p.x) < 20 && Math.abs(this.mario.y - p.y) < 20) {
       this.levelComplete = true;
-      this.score += 1000;
+      this.score += this.bonusTimer + 1000;
+      if (this.score > this.highScore) this.highScore = this.score;
       sound.levelClear();
     }
   }
@@ -583,12 +598,29 @@ export class GameLevel {
 
   private renderHUD(renderer: Renderer): void {
     const { ctx } = renderer;
-    drawText(ctx, `SCORE ${String(this.score).padStart(6, '0')}`, 4, 2, COLORS.WHITE);
-    const levelNames = ['25m', '50m', '75m', '100m'];
-    drawText(ctx, levelNames[(this.currentLevel - 1) % 4], 170, 2, COLORS.YELLOW);
+    const scoreStr = String(this.score).padStart(6, '0');
+    const highStr = String(this.highScore).padStart(6, '0');
+
+    drawText(ctx, `1.${scoreStr}`, 16, 9, COLORS.WHITE);
+    drawText(ctx, `TOP.${highStr}`, 100, 9, COLORS.WHITE);
+
+    if (this.introTimer > 0) {
+      drawText(ctx, 'HOW HIGH CAN', 60, 60, COLORS.BLUE);
+      drawText(ctx, 'YOU GET?', 78, 72, COLORS.BLUE);
+    }
 
     for (let i = 0; i < this.lives; i++) {
-      renderer.fillRect(210 + i * 10, 2, 8, 6, COLORS.RED);
+      renderer.fillRect(6 + i * 12, 15, 2, 1, COLORS.DK_MEDIUM);
+      renderer.fillRect(5 + i * 12, 16, 4, 2, COLORS.DK_MEDIUM);
+      renderer.fillRect(5 + i * 12, 18, 1, 2, COLORS.DK_MEDIUM);
+      renderer.fillRect(8 + i * 12, 18, 1, 2, COLORS.DK_MEDIUM);
+    }
+
+    const levelNames = ['25m', '50m', '75m', '100m'];
+    drawText(ctx, `L=${String(this.currentLevel).padStart(2, '0')}`, 160, 9, COLORS.BLUE);
+
+    if (this.bonusTimer > 0) {
+      drawText(ctx, String(this.bonusTimer), 192, 9, COLORS.YELLOW);
     }
   }
 }
