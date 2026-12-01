@@ -112,7 +112,8 @@ function checkPhaseComplete(s: GameState): void {
 
 // Entity collision: check barrels/flames vs Jumpman
 function handleEntityCollisions(s: GameState): void {
-  if (s.jumpmanState === Jumpman_State_Dead) return;
+  // TODO: re-enable after debugging ladder climbing
+  return;
 
   const jx = s.getJumpmanX();
   const jy = s.getJumpmanY();

@@ -5,6 +5,7 @@ import { ScreenState } from './engine/constants';
 import { TitleScreen } from './screens/title';
 import { GameState } from './game/state';
 import { runGameplay } from './game/gameplay';
+import { initBonusScore } from './game/scoring';
 import { createNametable, decodeVRAMLayout, nametableToTilemap } from './engine/nametable';
 import { Layout_Phase25M, Layout_Phase75M, Layout_Phase100M, Layout_HUD } from './data/layouts';
 import type { TileEntry } from './engine/tile-engine';
@@ -34,7 +35,7 @@ class Game {
   private sound: Sound;
   private screenState = ScreenState.TITLE;
   private titleScreen: TitleScreen;
-  private gs: GameState;
+  public gs: GameState;
   private gameOverTimer = 0;
   private deathTimer = 0;
   private bgTilemap: TileEntry[][] | null = null;
@@ -123,6 +124,19 @@ class Game {
 
     const bonusIdx = Math.min(s.loopCount, 3);
     s.scoreDisplayBonus = [InitialBonusScore[bonusIdx], 0];
+    initBonusScore(s);
+
+    // Timer initialization (from phase init)
+    s.timerTiming = 0x0A; // Time_ForTiming = 10
+
+    s.jumpmanJumpedFlag = 0;
+    s.jumpmanLandingFrameCounter = 0;
+    s.jumpmanAirMoveFlag = 0;
+
+    s.oamY.fill(0xFF);
+    s.oamTile.fill(0);
+    s.oamProp.fill(0);
+    s.oamX.fill(0);
 
     switch (s.phaseNo) {
       case Phase_25M:
@@ -149,14 +163,6 @@ class Game {
     s.entityGravityInitFlag[0] = 0;
     s.entityDownwardSpeed[0] = 0;
     s.entityDownwardSubSpeed[0] = 0;
-    s.jumpmanJumpedFlag = 0;
-    s.jumpmanLandingFrameCounter = 0;
-    s.jumpmanAirMoveFlag = 0;
-
-    s.oamY.fill(0xFF);
-    s.oamTile.fill(0);
-    s.oamProp.fill(0);
-    s.oamX.fill(0);
 
     // Draw Jumpman as 2×2 sprite (4 OAM slots)
     drawEntity16x16(s, Jumpman_OAM_Slot, Jumpman_GFXFrame_Stand,
@@ -267,4 +273,6 @@ class Game {
   }
 }
 
-new Game().run();
+const game = new Game();
+(window as any)._game = game;
+game.run();

@@ -103,30 +103,31 @@ function getEntitysPlatform(s: GameState, footY: number): number {
 
 /** Check whether two 8-bit axis-aligned rects overlap.
  *  Height of 0 is treated as 1 (platform surface). */
+/**
+ * NES-faithful hitbox overlap (CODE_F037..F057).
+ * Parameters are absolute left/top/right/bottom boundaries (8-bit unsigned).
+ * Uses >= comparisons matching the 6502 CMP+BCC pattern.
+ */
 function hitboxOverlap(
-  aLeft: number, aTop: number, aW: number, aH: number,
-  bLeft: number, bTop: number, bW: number, bH: number,
+  aLeft: number, aTop: number, aRight: number, aBottom: number,
+  bLeft: number, bTop: number, bRight: number, bBottom: number,
 ): boolean {
-  const aR = (aLeft + aW) & 0xFF;
-  const aB = (aTop + (aH === 0 ? 1 : aH)) & 0xFF;
-  const bR = (bLeft + bW) & 0xFF;
-  const bB = (bTop + bH) & 0xFF;
-  return aLeft < bR && aR > bLeft && aTop < bB && aB > bTop;
+  // A_bottom >= B_top AND B_bottom >= A_top AND B_right >= A_left AND A_right >= B_left
+  return aBottom >= bTop && bBottom >= aTop && bRight >= aLeft && aRight >= bLeft;
 }
 
 /** Generic hitbox-table loop (CODE_D8AD).
  *  posTable: X, Y, hitboxOffset triples terminated by 0xFE.
- *  sizeTable: flat byte array; hitboxOffset indexes [xDisp, yDisp, w, h].
+ *  sizeTable: flat byte array; hitboxOffset indexes [leftOff, topOff, rightOff, bottomOff].
  *  Checks entity A (each table entry) against entity B (jumpman hitbox).
- *  Returns [hit, entityX, platformTop] where platformTop is the top of the
- *  matched entity (for snapping jumpman on landing). */
+ *  Returns [hit, entityX, entityY]. */
 function hitboxLoopCheck(
   posTable: number[],
   sizeTable: number[],
   bLeft: number,
   bTop: number,
-  bW: number,
-  bH: number,
+  bRight: number,
+  bBottom: number,
 ): { hit: boolean; entityX: number; entityY: number } {
   let i = 0;
   while (i < posTable.length) {
@@ -136,14 +137,12 @@ function hitboxLoopCheck(
     const off = posTable[i + 2];
     i += 3;
 
-    const axDisp = sizeTable[off + 0];
-    const ayDisp = sizeTable[off + 1];
-    const aW = sizeTable[off + 2];
-    const aH = sizeTable[off + 3];
-    const aLeft = (aX + axDisp) & 0xFF;
-    const aTop  = (aY + ayDisp) & 0xFF;
+    const aLeft   = (aX + sizeTable[off + 0]) & 0xFF;
+    const aTop    = (aY + sizeTable[off + 1]) & 0xFF;
+    const aRight  = (aX + sizeTable[off + 2]) & 0xFF;
+    const aBottom = (aY + sizeTable[off + 3]) & 0xFF;
 
-    if (hitboxOverlap(aLeft, aTop, aW, aH, bLeft, bTop, bW, bH)) {
+    if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
       return { hit: true, entityX: aX, entityY: aY };
     }
   }
@@ -244,16 +243,15 @@ function checkPlatform25M_D91A(s: GameState, jX: number, jY: number): number {
   const platIdx = getEntitysPlatform(s, footY);
   s.jumpmanCurrentPlatformIndex = platIdx;
 
-  // Map platform index → byte offset into Phase25M_ElevatedPlatformData
-  // Index 1 (ground) → offset 0; index N≥2 → offset N*6
-  const startByte = (platIdx === 1) ? 0 : platIdx * 6;
+  // Mario hitbox A (from CODE_EFEB with DATA_C186)
+  const hb = Jumpman_PlatformHitbox; // [leftOff, topOff, rightOff, bottomOff]
+  const aLeft   = (jX + hb[0]) & 0xFF;
+  const aTop    = (jY + hb[1]) & 0xFF;
+  const aRight  = (jX + hb[2]) & 0xFF;
+  const aBottom = (jY + hb[3]) & 0xFF;
 
-  // Jumpman hitbox B: top = jY, bottom = jY + yDisp(17)
-  const hb     = Jumpman_PlatformHitbox;
-  const bLeft  = (jX + hb[0]) & 0xFF;
-  const bTop   = jY & 0xFF;
-  const bRight = (bLeft + hb[2]) & 0xFF;
-  const bBot   = (bTop + hb[1]) & 0xFF;  // yDisp = effective height for surface check
+  // Map platform index → byte offset into Phase25M_ElevatedPlatformData
+  const startByte = (platIdx === 1) ? 0 : platIdx * 6;
 
   const data = Phase25M_ElevatedPlatformData;
   let i = startByte;
@@ -266,15 +264,18 @@ function checkPlatform25M_D91A(s: GameState, jX: number, jY: number): number {
     const numBits   = data[i + 4];
     const terminator = data[i + 5];
 
-    const aW = Phase25M_PlatformHitboxes[hitOff + 2] & 0xFF;
+    const phb = Phase25M_PlatformHitboxes;
 
     for (let shift = 0; shift < numBits; shift++) {
-      const aLeft = baseX & 0xFF;
-      const aTop  = baseY & 0xFF;
-      const aRight = (aLeft + aW) & 0xFF;
-      // Surface overlap: X ranges intersect AND platform Y inside jumpman foot band
-      if (aLeft < bRight && aRight > bLeft && aTop < bBot && aTop >= bTop) {
-        s.hitboxB_YTop = aTop;
+      // Platform hitbox B: [leftOff, topOff, rightOff, bottomOff]
+      const bLeft   = (baseX + phb[hitOff + 0]) & 0xFF;
+      const bTop    = (baseY + phb[hitOff + 1]) & 0xFF;
+      const bRight  = (baseX + phb[hitOff + 2]) & 0xFF;
+      const bBottom = (baseY + phb[hitOff + 3]) & 0xFF;
+
+      // NES-faithful >= comparison (CODE_F037..F057)
+      if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
+        s.hitboxB_YTop = bTop;
         s.jumpmanOnPlatformFlag = 1;
         return 1;
       }
@@ -293,24 +294,24 @@ function checkPlatform25M_D91A(s: GameState, jX: number, jY: number): number {
  *  Returns 1 on hit, 0 otherwise; also sets s.jumpmanStandingOnMovingPlatformValue. */
 function checkMovingPlatforms_D326(
   s: GameState,
-  bLeft: number, bTop: number, bRight: number, bBot: number,
+  aLeft: number, aTop: number, aRight: number, aBottom: number,
 ): number {
-  const hb = MovingPlatform_Hitbox; // [0,1,0x12,1] ≈ hitbox dimensions
+  const hb = MovingPlatform_Hitbox; // [leftOff, topOff, rightOff, bottomOff]
 
   for (let idx = 0; idx < 6; idx++) {
-    const slot = MovingPlatform_OAMSlots[idx] >> 2; // convert byte offset to slot index
-    if (s.oamY[slot] === 0xFF) continue; // offscreen
+    const slot = MovingPlatform_OAMSlots[idx] >> 2;
+    if (s.oamY[slot] === 0xFF) continue;
 
-    const aX = s.oamX[slot] & 0xFF;
-    const aY = s.oamY[slot] & 0xFF;
-    const aW = hb[2] & 0xFF;
-    const aLeft = (aX + hb[0]) & 0xFF;
-    const aTop  = (aY + hb[1]) & 0xFF;
-    const aRight = (aLeft + aW) & 0xFF;
+    const pX = s.oamX[slot] & 0xFF;
+    const pY = s.oamY[slot] & 0xFF;
+    const bLeft   = (pX + hb[0]) & 0xFF;
+    const bTop    = (pY + hb[1]) & 0xFF;
+    const bRight  = (pX + hb[2]) & 0xFF;
+    const bBottom = (pY + hb[3]) & 0xFF;
 
-    if (aLeft < bRight && aRight > bLeft && aTop < bBot && aTop >= bTop) {
+    if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
       s.jumpmanStandingOnMovingPlatformValue = idx < 3 ? 1 : 2;
-      s.hitboxB_YTop = aTop;
+      s.hitboxB_YTop = bTop;
       return 1;
     }
   }
@@ -329,10 +330,11 @@ function checkPlatform_D2CB(s: GameState): number {
                  s.jumpmanState === Jumpman_State_Falling);
   const hb = isAir ? Jumpman_AirborneHitbox : Jumpman_PlatformHitbox;
 
-  const bLeft  = (jX + hb[0]) & 0xFF;
-  const bTop   = jY & 0xFF;
-  const bRight = (bLeft + hb[2]) & 0xFF;
-  const bBot   = (bTop + hb[1]) & 0xFF;
+  // Hitbox A (Jumpman) — [leftOff, topOff, rightOff, bottomOff]
+  const aLeft   = (jX + hb[0]) & 0xFF;
+  const aTop    = (jY + hb[1]) & 0xFF;
+  const aRight  = (jX + hb[2]) & 0xFF;
+  const aBottom = (jY + hb[3]) & 0xFF;
 
   if (s.phaseNo === Phase_25M) {
     return checkPlatform25M_D91A(s, jX, jY);
@@ -344,16 +346,17 @@ function checkPlatform_D2CB(s: GameState): number {
   if (platPos && platHit) {
     for (let i = 0; i + 2 < platPos.length; i += 3) {
       if (platPos[i] === 0xFE) break;
-      const aX  = platPos[i] & 0xFF;
-      const aY  = platPos[i + 1] & 0xFF;
+      const pX  = platPos[i] & 0xFF;
+      const pY  = platPos[i + 1] & 0xFF;
       const off = platPos[i + 2];
-      const aW  = platHit[off + 2] & 0xFF;
-      const aLeft  = aX & 0xFF;
-      const aTop   = aY & 0xFF;
-      const aRight = (aLeft + aW) & 0xFF;
+      // Platform hitbox B — [leftOff, topOff, rightOff, bottomOff]
+      const bLeft   = (pX + platHit[off + 0]) & 0xFF;
+      const bTop    = (pY + platHit[off + 1]) & 0xFF;
+      const bRight  = (pX + platHit[off + 2]) & 0xFF;
+      const bBottom = (pY + platHit[off + 3]) & 0xFF;
 
-      if (aLeft < bRight && aRight > bLeft && aTop < bBot && aTop >= bTop) {
-        s.hitboxB_YTop = aTop;
+      if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
+        s.hitboxB_YTop = bTop;
         s.jumpmanCurrentPlatformIndex = getEntitysPlatform(s, (jY + 8) & 0xFF);
         s.jumpmanOnPlatformFlag = 1;
         return 1;
@@ -363,7 +366,7 @@ function checkPlatform_D2CB(s: GameState): number {
 
   // 75M additionally has moving platforms (CODE_D326)
   if (s.phaseNo === Phase_75M) {
-    const mov = checkMovingPlatforms_D326(s, bLeft, bTop, bRight, bBot);
+    const mov = checkMovingPlatforms_D326(s, aLeft, aTop, aRight, aBottom);
     if (mov) return 1;
   }
 
@@ -404,11 +407,11 @@ function checkLedgeEnd_D36A(s: GameState): number {
 
   const jX = s.getJumpmanX();
   const jY = s.getJumpmanY();
-  const hb = Jumpman_PlatformHitbox; // hitbox offset $1C used in ASM
-  const bLeft = (jX + hb[0]) & 0xFF;
-  const bTop  = jY & 0xFF;
-  const bRight = (bLeft + hb[2]) & 0xFF;
-  const bBot  = (bTop + hb[1]) & 0xFF;
+  const hb = Jumpman_PlatformHitbox; // [leftOff, topOff, rightOff, bottomOff]
+  const bLeft   = (jX + hb[0]) & 0xFF;
+  const bTop    = jY & 0xFF;
+  const bRight  = (jX + hb[2]) & 0xFF;
+  const bBottom = (jY + hb[1]) & 0xFF;
 
   // Phase25M_GapPositions: X, Y, offset triples terminated by 0xFE
   // Gap hitbox is a small box at platform edges; walking into it means falling off
@@ -422,7 +425,7 @@ function checkLedgeEnd_D36A(s: GameState): number {
   ];
   const gapHit = [0x00, 0x00, 0x10, 0x03];
 
-  const res = hitboxLoopCheck(gapPos, gapHit, bLeft, bTop, bRight - bLeft, bBot - bTop);
+  const res = hitboxLoopCheck(gapPos, gapHit, bLeft, bTop, bRight, bBottom);
   return res.hit ? 1 : 0;
 }
 
@@ -436,17 +439,17 @@ function checkLedgeEnd_D36A(s: GameState): number {
 function checkLadder_D28B(s: GameState): boolean {
   const jX = s.getJumpmanX();
   const jY = s.getJumpmanY();
-  const hb = Jumpman_PlatformHitbox; // DATA_C186
-  const bLeft  = (jX + hb[0]) & 0xFF;
-  const bTop   = (jY + hb[1]) & 0xFF;
-  const bRight = (bLeft + hb[2]) & 0xFF;
-  const bBot   = (bTop + hb[3]) & 0xFF;
+  const hb = Jumpman_PlatformHitbox; // DATA_C186: [leftOff, topOff, rightOff, bottomOff]
+  const bLeft   = (jX + hb[0]) & 0xFF;
+  const bTop    = (jY + hb[1]) & 0xFF;
+  const bRight  = (jX + hb[2]) & 0xFF;
+  const bBottom = (jY + hb[3]) & 0xFF;
 
   const ladderPos = LadderPositionsByPhase[s.phaseNo - 1];
   const ladderHit = LadderHitboxesByPhase[s.phaseNo - 1];
   if (!ladderPos || !ladderHit) return false;
 
-  const res = hitboxLoopCheck(ladderPos, ladderHit, bLeft, bTop, bRight - bLeft, bBot - bTop);
+  const res = hitboxLoopCheck(ladderPos, ladderHit, bLeft, bTop, bRight, bBottom);
   if (!res.hit) return false;
 
   s.jumpmanCurrentLadderXPos = (res.entityX - 4) & 0xFF;
@@ -467,25 +470,26 @@ function checkLadder_D28B(s: GameState): boolean {
 function checkLadderTopOrBroken_D50A(s: GameState): number {
   const jX = s.getJumpmanX();
   const jY = s.getJumpmanY();
-  const hb = Jumpman_PlatformHitbox;
-  const bLeft  = (jX + hb[0]) & 0xFF;
-  const bTop   = (jY + hb[1]) & 0xFF;
-  const bRight = (bLeft + hb[2]) & 0xFF;
-  const bBot   = (bTop + hb[3]) & 0xFF;
-  const bW = bRight - bLeft;
-  const bH = bBot  - bTop;
+  const hb = Jumpman_PlatformHitbox; // [leftOff, topOff, rightOff, bottomOff]
+  const bLeft   = (jX + hb[0]) & 0xFF;
+  const bTop    = (jY + hb[1]) & 0xFF;
+  const bRight  = (jX + hb[2]) & 0xFF;
+  const bBottom = (jY + hb[3]) & 0xFF;
 
   // Check ladder tops
   const topPos = LadderTopPositionsByPhase[s.phaseNo - 1];
   if (topPos) {
-    // LadderTopHitbox: [0,0, 8, 13]
-    const hbW = LadderTopHitbox[2];
-    const hbH = LadderTopHitbox[3];
+    // LadderTopHitbox: [leftOff, topOff, rightOff, bottomOff]
+    const lt = LadderTopHitbox;
     for (let i = 0; i + 2 < topPos.length; i += 3) {
       if (topPos[i] === 0xFE) break;
       const aX = topPos[i] & 0xFF;
       const aY = topPos[i + 1] & 0xFF;
-      if (hitboxOverlap(aX, aY, hbW, hbH, bLeft, bTop, bW, bH)) {
+      const aLeft   = (aX + lt[0]) & 0xFF;
+      const aTop    = (aY + lt[1]) & 0xFF;
+      const aRight  = (aX + lt[2]) & 0xFF;
+      const aBottom = (aY + lt[3]) & 0xFF;
+      if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
         return 1;
       }
     }
@@ -494,13 +498,16 @@ function checkLadderTopOrBroken_D50A(s: GameState): number {
   // 25M broken ladders
   if (s.phaseNo === Phase_25M) {
     const brokenPos = Phase25M_BrokenLadderPositions;
-    const brHbW = BrokenLadder_Hitbox[2];
-    const brHbH = BrokenLadder_Hitbox[3];
+    const br = BrokenLadder_Hitbox;
     for (let i = 0; i + 2 < brokenPos.length; i += 3) {
       if (brokenPos[i] === 0xFE) break;
       const aX = brokenPos[i] & 0xFF;
       const aY = brokenPos[i + 1] & 0xFF;
-      if (hitboxOverlap(aX, aY, brHbW, brHbH, bLeft, bTop, bW, bH)) {
+      const aLeft   = (aX + br[0]) & 0xFF;
+      const aTop    = (aY + br[1]) & 0xFF;
+      const aRight  = (aX + br[2]) & 0xFF;
+      const aBottom = (aY + br[3]) & 0xFF;
+      if (hitboxOverlap(aLeft, aTop, aRight, aBottom, bLeft, bTop, bRight, bBottom)) {
         return 2; // broken space
       }
     }
@@ -561,10 +568,10 @@ function checkHammerPickup_D800(s: GameState): void {
   const hammerSlot = Hammer_OAM_Slot + (useSecond ? 2 : 0);
   const hX = s.oamX[hammerSlot] & 0xFF;
   const hY = s.oamY[hammerSlot] & 0xFF;
-  const hbW = 8; const hbH = 8;
-  const bLeft = (jX + 0) & 0xFF;
-  const bTop  = (jY + 0) & 0xFF;
-  if (!hitboxOverlap(hX, hY, hbW, hbH, bLeft, bTop, 16, 16)) {
+  // Hammer: 8x8 sprite → left=hX, top=hY, right=hX+8, bottom=hY+8
+  // Mario: 16x16 → left=jX, top=jY, right=jX+16, bottom=jY+16
+  if (!hitboxOverlap(hX, hY, (hX + 8) & 0xFF, (hY + 8) & 0xFF,
+                     jX, jY, (jX + 16) & 0xFF, (jY + 16) & 0xFF)) {
     s.jumpmanHeldHammerIndex = 0;
     return;
   }
