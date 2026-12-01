@@ -1,73 +1,43 @@
-const FONT_5X5: Record<string, number[]> = {
-  'A': [0b01110, 0b10001, 0b11111, 0b10001, 0b10001],
-  'B': [0b11110, 0b10001, 0b11110, 0b10001, 0b11110],
-  'C': [0b01111, 0b10000, 0b10000, 0b10000, 0b01111],
-  'D': [0b11110, 0b10001, 0b10001, 0b10001, 0b11110],
-  'E': [0b11111, 0b10000, 0b11110, 0b10000, 0b11111],
-  'F': [0b11111, 0b10000, 0b11110, 0b10000, 0b10000],
-  'G': [0b01111, 0b10000, 0b10011, 0b10001, 0b01110],
-  'H': [0b10001, 0b10001, 0b11111, 0b10001, 0b10001],
-  'I': [0b11111, 0b00100, 0b00100, 0b00100, 0b11111],
-  'J': [0b00111, 0b00001, 0b00001, 0b10001, 0b01110],
-  'K': [0b10001, 0b10010, 0b11100, 0b10010, 0b10001],
-  'L': [0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
-  'M': [0b10001, 0b11011, 0b10101, 0b10001, 0b10001],
-  'N': [0b10001, 0b11001, 0b10101, 0b10011, 0b10001],
-  'O': [0b01110, 0b10001, 0b10001, 0b10001, 0b01110],
-  'P': [0b11110, 0b10001, 0b11110, 0b10000, 0b10000],
-  'Q': [0b01110, 0b10001, 0b10101, 0b10010, 0b01101],
-  'R': [0b11110, 0b10001, 0b11110, 0b10010, 0b10001],
-  'S': [0b01111, 0b10000, 0b01110, 0b00001, 0b11110],
-  'T': [0b11111, 0b00100, 0b00100, 0b00100, 0b00100],
-  'U': [0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
-  'V': [0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
-  'W': [0b10001, 0b10001, 0b10101, 0b11011, 0b10001],
-  'X': [0b10001, 0b01010, 0b00100, 0b01010, 0b10001],
-  'Y': [0b10001, 0b01010, 0b00100, 0b00100, 0b00100],
-  'Z': [0b11111, 0b00010, 0b00100, 0b01000, 0b11111],
-  '0': [0b01110, 0b10011, 0b10101, 0b11001, 0b01110],
-  '1': [0b00100, 0b01100, 0b00100, 0b00100, 0b01110],
-  '2': [0b01110, 0b10001, 0b00110, 0b01000, 0b11111],
-  '3': [0b11110, 0b00001, 0b01110, 0b00001, 0b11110],
-  '4': [0b10010, 0b10010, 0b11111, 0b00010, 0b00010],
-  '5': [0b11111, 0b10000, 0b11110, 0b00001, 0b11110],
-  '6': [0b01110, 0b10000, 0b11110, 0b10001, 0b01110],
-  '7': [0b11111, 0b00001, 0b00010, 0b00100, 0b00100],
-  '8': [0b01110, 0b10001, 0b01110, 0b10001, 0b01110],
-  '9': [0b01110, 0b10001, 0b01111, 0b00001, 0b01110],
-  ' ': [0b00000, 0b00000, 0b00000, 0b00000, 0b00000],
-  '*': [0b00000, 0b00100, 0b01110, 0b00100, 0b00000],
-  '.': [0b00000, 0b00000, 0b00000, 0b00000, 0b00100],
-  ',': [0b00000, 0b00000, 0b00000, 0b00010, 0b00100],
-  '-': [0b00000, 0b00000, 0b01110, 0b00000, 0b00000],
-  '©': [0b01110, 0b10001, 0b10101, 0b10001, 0b01110],
-};
+import { Renderer } from './renderer';
+import { BG_PALETTES, type Palette } from './tile-engine';
+
+// CHR PT1 tile 0x100-0x123 = characters '0'-'9', 'A'-'Z'
+const CHAR_BASE = 0x100;
+const CHAR_MAP: Record<string, number> = {};
+
+for (let i = 0; i <= 9; i++) CHAR_MAP[String(i)] = CHAR_BASE + i;
+for (let i = 0; i < 26; i++) CHAR_MAP[String.fromCharCode(65 + i)] = CHAR_BASE + 10 + i;
+CHAR_MAP['-'] = 0x124;
+CHAR_MAP['.'] = 0x125;
+CHAR_MAP[' '] = -1;
+
+const TEXT_PALETTE_IDX = 0;
 
 export function drawText(
-  ctx: CanvasRenderingContext2D,
+  renderer: Renderer,
   text: string,
   x: number,
   y: number,
-  color: string,
-  scale = 1,
+  palette?: Palette,
 ): void {
-  ctx.fillStyle = color;
-  let curX = x;
-  for (const ch of text) {
-    const glyph = FONT_5X5[ch.toUpperCase()];
-    if (glyph) {
-      for (let row = 0; row < 5; row++) {
-        for (let col = 0; col < 5; col++) {
-          if (glyph[row] & (1 << (4 - col))) {
-            ctx.fillRect(curX + col * scale, y + row * scale, scale, scale);
-          }
-        }
-      }
+  const pal = palette ?? BG_PALETTES[TEXT_PALETTE_IDX];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i].toUpperCase();
+    const tileIdx = CHAR_MAP[ch];
+    if (tileIdx != null && tileIdx >= 0) {
+      renderer.drawTile(tileIdx, pal, x + i * 8, y, false, false, false);
     }
-    curX += 6 * scale;
   }
 }
 
-export function measureText(text: string, scale = 1): number {
-  return text.length * 6 * scale;
+export function drawNumber(
+  renderer: Renderer,
+  value: number,
+  x: number,
+  y: number,
+  digits: number,
+  palette?: Palette,
+): void {
+  const str = String(value).padStart(digits, '0');
+  drawText(renderer, str, x, y, palette);
 }

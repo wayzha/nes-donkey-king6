@@ -1,243 +1,122 @@
-const _ = 0, R = 1, B = 2, S = 3, W = 4, O = 5, Y = 6, Br = 7;
+import { type SpriteFrame } from '../engine/tile-engine';
 
-const MARIO_PALETTE: [number, number, number][] = [
-  [0, 0, 0],       // 0: transparent
-  [255, 74, 82],   // 1: red (hat/shirt) #ff4a52
-  [107, 66, 255],  // 2: blue (overalls) #6b42ff
-  [181, 222, 255], // 3: skin #b5deff
-  [222, 33, 82],   // 4: dark red (hair/shoes) #de2152
-  [255, 165, 0],   // 5: orange
-  [255, 239, 16],  // 6: yellow #ffef10
-  [107, 66, 255],  // 7: dark blue #6b42ff
-];
+// NES 2×2 tile layout: TL at (0,0), TR at (8,0), BL at (0,8), BR at (8,8)
 
-export const MARIO_STAND_RIGHT = [
-  [_,_,_,R,R,R,R,R,_,_,_,_,_,_,_,_],
-  [_,_,R,R,R,R,R,R,R,R,R,_,_,_,_,_],
-  [_,_,Br,Br,Br,S,S,Br,S,_,_,_,_,_,_],
-  [_,Br,S,Br,S,S,S,Br,S,S,S,_,_,_,_],
-  [_,Br,S,Br,Br,S,S,S,Br,S,S,S,_,_,_],
-  [_,Br,Br,S,S,S,S,Br,Br,Br,Br,_,_,_,_],
-  [_,_,_,S,S,S,S,S,S,S,_,_,_,_,_,_],
-  [_,_,R,R,B,R,R,R,_,_,_,_,_,_,_,_],
-  [_,R,R,R,B,R,R,B,R,R,R,_,_,_,_,_],
-  [R,R,R,R,B,B,B,B,R,R,R,R,_,_,_,_],
-  [S,S,R,B,Y,B,B,Y,B,R,S,S,_,_,_,_],
-  [S,S,S,B,B,B,B,B,B,S,S,S,_,_,_,_],
-  [S,S,B,B,B,B,B,B,B,B,S,S,_,_,_,_],
-  [_,_,B,B,B,_,_,B,B,B,_,_,_,_,_,_],
-  [_,Br,Br,Br,_,_,_,Br,Br,Br,_,_,_,_,_,_],
-  [Br,Br,Br,Br,_,_,Br,Br,Br,Br,_,_,_,_,_,_],
-];
+function frame2x2(tl: number, bl: number, tr: number, br: number, palette: number): SpriteFrame {
+  return {
+    tiles: [
+      { tileIndex: tl, offsetX: 0, offsetY: 0 },
+      { tileIndex: tr, offsetX: 8, offsetY: 0 },
+      { tileIndex: bl, offsetX: 0, offsetY: 8 },
+      { tileIndex: br, offsetX: 8, offsetY: 8 },
+    ],
+    palette, width: 16, height: 16,
+  };
+}
 
-export const MARIO_WALK1_RIGHT = [
-  [_,_,_,_,_,R,R,R,R,R,_,_,_,_,_,_],
-  [_,_,_,_,R,R,R,R,R,R,R,R,_,_,_,_],
-  [_,_,_,_,Br,Br,Br,S,S,Br,S,_,_,_,_,_],
-  [_,_,_,Br,S,Br,S,S,S,Br,S,S,S,_,_,_],
-  [_,_,_,Br,S,Br,Br,S,S,S,Br,S,S,S,_,_],
-  [_,_,_,Br,Br,S,S,S,S,Br,Br,Br,Br,_,_,_],
-  [_,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_],
-  [_,_,_,R,R,R,B,R,R,_,_,_,_,_,_,_],
-  [_,_,R,R,R,R,B,R,R,R,_,_,_,_,_,_],
-  [_,_,R,R,R,B,B,B,R,R,_,_,_,_,_,_],
-  [_,_,_,_,B,B,B,B,B,_,_,_,_,_,_,_],
-  [_,_,_,B,B,B,B,B,_,_,_,_,_,_,_,_],
-  [_,_,_,B,B,B,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,Br,Br,Br,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,Br,Br,Br,Br,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+// CHR 0x00-0x0B: Mario walking poses (OBJ pal0)
+export const MARIO_STAND_R = frame2x2(0x00, 0x01, 0x02, 0x03, 0);
+export const MARIO_WALK1_R = frame2x2(0x04, 0x05, 0x06, 0x07, 0);
+export const MARIO_WALK2_R = frame2x2(0x08, 0x09, 0x0A, 0x0B, 0);
+export const MARIO_JUMP_R = frame2x2(0x2C, 0x2D, 0x2E, 0x2F, 0);
+export const MARIO_CLIMB1 = frame2x2(0x68, 0x69, 0x6A, 0x6B, 0);
+export const MARIO_CLIMB2 = frame2x2(0x6C, 0x6D, 0x6E, 0x6F, 0);
+export const MARIO_HAMMER1 = frame2x2(0x70, 0x71, 0x72, 0x73, 0);
+export const MARIO_HAMMER2 = frame2x2(0x74, 0x75, 0x76, 0x77, 0);
+export const MARIO_DEATH = frame2x2(0x24, 0x25, 0x26, 0x27, 0);
 
-export const MARIO_JUMP_RIGHT = [
-  [_,_,_,_,_,R,R,R,R,R,_,_,_,_,_,_],
-  [_,_,_,_,R,R,R,R,R,R,R,R,R,_,_,_],
-  [_,_,_,_,Br,Br,Br,S,S,Br,S,_,_,_,_,_],
-  [_,_,_,Br,S,Br,S,S,S,Br,S,S,S,_,_,_],
-  [_,_,_,Br,S,Br,Br,S,S,S,Br,S,S,S,_,_],
-  [_,_,_,Br,Br,S,S,S,S,Br,Br,Br,Br,_,_,_],
-  [_,_,_,_,_,S,S,S,S,S,S,S,_,_,_,_],
-  [_,R,R,R,R,R,B,B,_,_,_,_,_,_,_,_],
-  [S,S,R,R,R,B,B,R,R,R,S,_,_,_,_,_],
-  [S,S,S,R,B,B,B,B,R,S,S,_,_,_,_,_],
-  [_,S,B,B,B,Y,B,B,B,S,_,_,_,_,_,_],
-  [_,_,B,B,B,B,B,B,B,_,_,_,_,_,_,_],
-  [_,_,_,B,B,B,B,B,_,_,_,_,_,_,_,_],
-  [_,_,Br,Br,Br,_,_,_,_,_,_,_,_,_,_,_],
-  [_,Br,Br,Br,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+export function getMarioWalkFrame(tick: number): SpriteFrame {
+  const f = Math.floor(tick / 8) % 3;
+  return [MARIO_STAND_R, MARIO_WALK1_R, MARIO_WALK2_R][f];
+}
 
-export const MARIO_CLIMB1 = [
-  [_,_,_,R,R,R,R,R,_,_,_,_,_,_,_,_],
-  [_,_,R,R,R,R,R,R,R,R,R,_,_,_,_,_],
-  [_,_,Br,Br,Br,S,S,Br,S,_,_,_,_,_,_],
-  [_,Br,S,Br,S,S,S,Br,S,S,S,_,_,_,_],
-  [_,Br,S,Br,Br,S,S,S,Br,S,S,S,_,_,_],
-  [_,Br,Br,S,S,S,S,Br,Br,Br,Br,_,_,_,_],
-  [_,_,_,S,S,S,S,S,S,S,_,_,_,_,_,_],
-  [_,S,S,R,R,B,R,R,S,S,_,_,_,_,_,_],
-  [S,S,_,R,R,B,R,R,_,S,S,_,_,_,_,_],
-  [_,_,_,R,B,B,B,R,_,_,_,_,_,_,_,_],
-  [_,_,_,B,B,B,B,B,_,_,_,_,_,_,_,_],
-  [_,_,_,B,B,_,B,B,_,_,_,_,_,_,_,_],
-  [_,_,_,B,B,_,B,B,_,_,_,_,_,_,_,_],
-  [_,_,Br,Br,Br,_,Br,Br,Br,_,_,_,_,_,_,_],
-  [_,Br,Br,Br,_,_,_,Br,Br,Br,_,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+export function getMarioClimbFrame(tick: number): SpriteFrame {
+  return (Math.floor(tick / 8) % 2 === 0) ? MARIO_CLIMB1 : MARIO_CLIMB2;
+}
 
-export const MARIO_CLIMB2 = [
-  [_,_,_,_,_,R,R,R,R,R,_,_,_,_,_,_],
-  [_,_,_,R,R,R,R,R,R,R,R,_,_,_,_,_],
-  [_,_,_,_,S,Br,S,S,Br,Br,Br,_,_,_,_,_],
-  [_,_,_,S,S,S,Br,S,S,S,Br,S,_,_,_,_],
-  [_,_,S,S,S,Br,S,S,S,Br,S,Br,_,_,_,_],
-  [_,_,_,_,Br,Br,Br,Br,S,S,Br,Br,_,_,_,_],
-  [_,_,_,_,S,S,S,S,S,S,S,_,_,_,_,_],
-  [_,_,S,S,R,R,B,R,R,S,S,_,_,_,_,_],
-  [_,S,S,_,R,R,B,R,R,_,S,S,_,_,_,_],
-  [_,_,_,_,R,B,B,B,R,_,_,_,_,_,_,_],
-  [_,_,_,_,B,B,B,B,B,_,_,_,_,_,_,_],
-  [_,_,_,_,B,B,_,B,B,_,_,_,_,_,_,_],
-  [_,_,_,_,B,B,_,B,B,_,_,_,_,_,_,_],
-  [_,_,_,Br,Br,Br,_,Br,Br,Br,_,_,_,_,_,_],
-  [_,_,Br,Br,Br,_,_,_,Br,Br,_,_,_,_,_,_],
-  [_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+// CHR 0x44-0x53: DK (OBJ pal3), 4×4 tiles = 32×32px
+function frameDK(baseTiles: number[]): SpriteFrame {
+  const tiles = [];
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const idx = row * 4 + col;
+      if (idx < baseTiles.length) {
+        tiles.push({ tileIndex: baseTiles[idx], offsetX: col * 8, offsetY: row * 8 });
+      }
+    }
+  }
+  return { tiles, palette: 3, width: 32, height: 32 };
+}
 
-export const MARIO_HAMMER = [
-  [_,_,_,R,R,R,R,R,_,_,_,_,_,_,_,_],
-  [_,_,R,R,R,R,R,R,R,R,R,_,_,_,_,_],
-  [_,_,Br,Br,Br,S,S,Br,S,_,_,_,_,_,_],
-  [_,Br,S,Br,S,S,S,Br,S,S,S,_,_,_,_],
-  [_,Br,S,Br,Br,S,S,S,Br,S,S,S,_,_,_],
-  [_,Br,Br,S,S,S,S,Br,Br,Br,Br,_,_,_,_],
-  [_,_,_,S,S,S,S,S,S,S,_,_,_,_,_,_],
-  [_,_,R,R,B,R,R,R,Br,Br,Br,Br,Br,Br,_,_],
-  [_,R,R,R,B,R,R,R,Br,Y,Y,Y,Y,Br,_,_],
-  [R,R,R,R,B,B,B,B,Br,Y,Y,Y,Y,Br,_,_],
-  [S,S,R,B,Y,B,B,Y,Br,Br,Br,Br,Br,Br,_,_],
-  [S,S,S,B,B,B,B,B,B,S,S,S,_,_,_,_],
-  [S,S,B,B,B,B,B,B,B,B,S,S,_,_,_,_],
-  [_,_,B,B,B,_,_,B,B,B,_,_,_,_,_,_],
-  [_,Br,Br,Br,_,_,_,Br,Br,Br,_,_,_,_,_,_],
-  [Br,Br,Br,Br,_,_,Br,Br,Br,Br,_,_,_,_,_,_],
-];
+export const DK_STAND = frameDK([
+  0x44, 0x46, 0x48, 0x4A,
+  0x45, 0x47, 0x49, 0x4B,
+  0x4C, 0x4E, 0x50, 0x52,
+  0x4D, 0x4F, 0x51, 0x53,
+]);
 
-export { MARIO_PALETTE };
+export const DK_CHEST1 = frameDK([
+  0x44, 0x46, 0x48, 0x4A,
+  0x45, 0x47, 0x49, 0x4B,
+  0x50, 0x52, 0x4C, 0x4E,
+  0x51, 0x53, 0x4D, 0x4F,
+]);
 
-const DK_PALETTE: [number, number, number][] = [
-  [0, 0, 0],       // 0: transparent
-  [33, 33, 214],   // 1: dark blue (body) #2121d6
-  [16, 90, 231],   // 2: medium blue #105ae7
-  [181, 222, 255], // 3: light blue (face/chest) #b5deff
-  [255, 255, 255], // 4: white (eyes)
-  [0, 0, 0],       // 5: black (pupils)
-];
+export const DK_CHEST2 = frameDK([
+  0x48, 0x4A, 0x44, 0x46,
+  0x49, 0x4B, 0x45, 0x47,
+  0x4C, 0x4E, 0x50, 0x52,
+  0x4D, 0x4F, 0x51, 0x53,
+]);
 
-export const DK_SPRITE = [
-  [_,_,_,_,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,1,2,2,1,1,1,1,1,1,1,1,1,1,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,2,1,1,4,4,1,1,1,1,1,1,4,4,1,1,1,2,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,1,1,4,4,5,4,1,1,1,1,4,5,4,4,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,1,1,4,4,5,4,1,3,3,1,4,5,4,4,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,1,1,1,4,4,1,3,3,3,3,1,4,4,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,1,1,1,1,3,3,3,3,3,3,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,1,1,3,3,3,3,3,3,3,3,1,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,2,2,1,1,2,2,1,1,1,1,2,2,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,1,2,2,2,2,1,2,2,2,2,2,2,2,2,1,2,2,2,2,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,1,2,1,1,2,1,2,1,1,1,1,1,1,2,1,2,1,1,2,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,1,1,1,1,1,1,1,3,3,3,3,3,3,1,1,1,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,1,2,2,1,1,3,3,3,3,3,3,3,3,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,1,1,1,1,1,3,3,3,3,3,3,1,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,_,1,2,2,1,1,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,_,1,2,2,2,1,_,_,1,2,2,2,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,1,2,2,1,1,1,_,_,1,1,1,2,2,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-  [_,_,_,_,1,1,1,1,_,_,_,_,_,_,1,1,1,1,_,_,_,_,_,_,_,_,_,_,_,_,_,_],
-];
+export function getDKFrame(tick: number): SpriteFrame {
+  const f = Math.floor(tick / 20) % 3;
+  return [DK_STAND, DK_CHEST1, DK_CHEST2][f];
+}
 
-export { DK_PALETTE };
+// CHR 0x80-0x8F: Barrel rotation (OBJ pal2)
+export const BARREL_FRAME1 = frame2x2(0x80, 0x81, 0x82, 0x83, 2);
+export const BARREL_FRAME2 = frame2x2(0x84, 0x85, 0x86, 0x87, 2);
+export const BARREL_FRAME3 = frame2x2(0x88, 0x89, 0x8A, 0x8B, 2);
+export const BARREL_FRAME4 = frame2x2(0x8C, 0x8D, 0x8E, 0x8F, 2);
 
-const BARREL_PALETTE: [number, number, number][] = [
-  [0, 0, 0],
-  [107, 66, 255],  // 1: purple-blue #6b42ff
-  [33, 33, 214],   // 2: dark blue #2121d6
-  [255, 239, 16],  // 3: yellow band #ffef10
-];
+export function getBarrelFrame(tick: number): SpriteFrame {
+  const f = Math.floor(tick / 4) % 4;
+  return [BARREL_FRAME1, BARREL_FRAME2, BARREL_FRAME3, BARREL_FRAME4][f];
+}
 
-export const BARREL_SPRITE = [
-  [_,_,1,1,1,1,1,1,_,_],
-  [_,1,2,2,3,3,2,2,1,_],
-  [1,2,1,2,3,3,2,1,2,1],
-  [1,2,1,2,3,3,2,1,2,1],
-  [1,2,1,2,3,3,2,1,2,1],
-  [1,2,1,2,3,3,2,1,2,1],
-  [1,2,1,2,3,3,2,1,2,1],
-  [1,2,1,2,3,3,2,1,2,1],
-  [_,1,2,2,3,3,2,2,1,_],
-  [_,_,1,1,1,1,1,1,_,_],
-];
+// CHR 0x90-0x97: Fireball (OBJ pal3)
+export const FIREBALL_FRAME1 = frame2x2(0x90, 0x91, 0x92, 0x93, 3);
+export const FIREBALL_FRAME2 = frame2x2(0x94, 0x95, 0x96, 0x97, 3);
 
-export { BARREL_PALETTE };
+export function getFireballFrame(tick: number): SpriteFrame {
+  return (Math.floor(tick / 6) % 2 === 0) ? FIREBALL_FRAME1 : FIREBALL_FRAME2;
+}
 
-const FIREBALL_PALETTE: [number, number, number][] = [
-  [0, 0, 0],
-  [255, 68, 0],    // orange-red
-  [255, 165, 0],   // orange
-  [255, 255, 0],   // yellow
-];
+// CHR 0x98-0x9F: Pauline (OBJ pal1), 2×3 = 16×24px
+export const PAULINE: SpriteFrame = {
+  tiles: [
+    { tileIndex: 0x98, offsetX: 0, offsetY: 0 },
+    { tileIndex: 0x9A, offsetX: 8, offsetY: 0 },
+    { tileIndex: 0x99, offsetX: 0, offsetY: 8 },
+    { tileIndex: 0x9B, offsetX: 8, offsetY: 8 },
+    { tileIndex: 0x9C, offsetX: 0, offsetY: 16 },
+    { tileIndex: 0x9E, offsetX: 8, offsetY: 16 },
+  ],
+  palette: 1, width: 16, height: 24,
+};
 
-export const FIREBALL_SPRITE = [
-  [_,_,3,3,_,_],
-  [_,3,2,2,3,_],
-  [3,2,1,1,2,3],
-  [3,2,1,1,2,3],
-  [_,3,2,2,3,_],
-  [_,_,3,3,_,_],
-];
+export const HAMMER: SpriteFrame = {
+  tiles: [
+    { tileIndex: 0xA2, offsetX: 0, offsetY: 0 },
+  ],
+  palette: 2, width: 8, height: 8,
+};
 
-export { FIREBALL_PALETTE };
-
-const PAULINE_PALETTE: [number, number, number][] = [
-  [0, 0, 0],
-  [255, 105, 180], // pink (dress)
-  [255, 180, 128], // skin
-  [139, 69, 19],   // brown (hair)
-  [255, 255, 255], // white
-];
-
-export const PAULINE_SPRITE = [
-  [_,_,3,3,3,3,_,_],
-  [_,3,3,2,2,3,3,_],
-  [_,_,2,4,4,2,_,_],
-  [_,_,_,2,2,_,_,_],
-  [_,1,1,1,1,1,1,_],
-  [1,1,2,1,1,2,1,1],
-  [_,1,1,1,1,1,1,_],
-  [_,_,1,1,1,1,_,_],
-  [_,_,1,_,_,1,_,_],
-  [_,_,1,_,_,1,_,_],
-  [_,_,2,_,_,2,_,_],
-];
-
-export { PAULINE_PALETTE };
-
-const HAMMER_PALETTE: [number, number, number][] = [
-  [0, 0, 0],
-  [139, 90, 43],   // brown handle
-  [160, 160, 160], // gray head
-];
-
-export const HAMMER_SPRITE = [
-  [_,2,2,2,_],
-  [_,2,2,2,_],
-  [_,_,1,_,_],
-  [_,_,1,_,_],
-  [_,_,1,_,_],
-  [_,_,1,_,_],
-];
-
-export { HAMMER_PALETTE };
+export const OIL_DRUM: SpriteFrame = {
+  tiles: [
+    { tileIndex: 0xA0, offsetX: 0, offsetY: 0 },
+    { tileIndex: 0xA1, offsetX: 0, offsetY: 8 },
+  ],
+  palette: 2, width: 8, height: 16,
+};

@@ -1,5 +1,5 @@
 import { Renderer } from '../engine/renderer';
-import { COLORS } from '../engine/constants';
+
 import { LevelData } from './level-data';
 
 export interface Rivet {
@@ -53,8 +53,8 @@ export const LEVEL_4_DATA: Level4Data = {
 export function renderRivets(renderer: Renderer, rivets: Rivet[]): void {
   for (const r of rivets) {
     if (!r.removed) {
-      renderer.fillRect(r.x, r.y - 2, 4, 4, COLORS.YELLOW);
-      renderer.fillRect(r.x + 1, r.y - 1, 2, 2, COLORS.RED);
+      renderer.fillRect(r.x, r.y - 2, 4, 4, 255, 255, 0);
+      renderer.fillRect(r.x + 1, r.y - 1, 2, 2, 255, 0, 0);
     }
   }
 }

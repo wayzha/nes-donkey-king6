@@ -1,5 +1,5 @@
 import { Renderer } from '../engine/renderer';
-import { COLORS, SCREEN_WIDTH } from '../engine/constants';
+import { SCREEN_WIDTH } from '../engine/constants';
 import { LevelData } from './level-data';
 
 export interface Elevator {
@@ -57,8 +57,8 @@ export function updateElevators(elevators: Elevator[]): void {
 
 export function renderElevators(renderer: Renderer, elevators: Elevator[]): void {
   for (const e of elevators) {
-    renderer.fillRect(e.x, e.y, e.width, 4, COLORS.WHITE);
-    renderer.fillRect(e.x + 2, e.y + 1, e.width - 4, 2, COLORS.BLUE);
+    renderer.fillRect(e.x, e.y, e.width, 4, 255, 255, 255);
+    renderer.fillRect(e.x + 2, e.y + 1, e.width - 4, 2, 107, 165, 255);
   }
 }
 

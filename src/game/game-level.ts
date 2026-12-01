@@ -1,57 +1,40 @@
 import { Renderer } from '../engine/renderer';
 import { Input } from '../engine/input';
 import { Sound } from '../engine/sound';
-import { rectsOverlap, Rect } from '../engine/collision';
-import { drawText } from '../engine/font';
+import { rectsOverlap, type Rect } from '../engine/collision';
+import { drawText, drawNumber } from '../engine/font';
+import { BG_PALETTES, OBJ_PALETTES, type Palette } from '../engine/tile-engine';
 import {
-  MARIO_PALETTE, MARIO_STAND_RIGHT, MARIO_WALK1_RIGHT,
-  MARIO_JUMP_RIGHT, MARIO_CLIMB1, MARIO_CLIMB2,
-  MARIO_HAMMER,
-  DK_PALETTE, DK_SPRITE,
-  BARREL_PALETTE, BARREL_SPRITE,
-  FIREBALL_PALETTE, FIREBALL_SPRITE,
-  PAULINE_PALETTE, PAULINE_SPRITE,
-  HAMMER_PALETTE, HAMMER_SPRITE,
+  MARIO_STAND_R, MARIO_WALK1_R, MARIO_WALK2_R,
+  MARIO_JUMP_R, MARIO_CLIMB1, MARIO_CLIMB2,
+  MARIO_HAMMER1, MARIO_HAMMER2, MARIO_DEATH,
+  getMarioWalkFrame, getMarioClimbFrame,
+  getDKFrame, getBarrelFrame, getFireballFrame,
+  PAULINE, HAMMER, OIL_DRUM,
 } from '../assets/sprites';
+import { type SpriteFrame } from '../engine/tile-engine';
 import {
   GRAVITY, JUMP_FORCE, MOVE_SPEED, CLIMB_SPEED,
-  BARREL_SPEED, FIREBALL_SPEED, COLORS, SCREEN_WIDTH,
+  BARREL_SPEED_X, BARREL_FALL_SPEED, FIREBALL_SPEED,
+  MAX_FALL_SPEED, HAMMER_DURATION_FRAMES, BONUS_TICK_FRAMES,
+  SCREEN_WIDTH, SCREEN_HEIGHT, KEYS,
 } from '../engine/constants';
 import {
-  LevelData, LEVEL_1_DATA, getPlatformYAtX,
-  isOnPlatform, isOnLadder, renderLevel,
+  type LevelData, type Platform, type Ladder,
+  LEVEL_1_DATA, getPlatformYAtX, drawLevel,
 } from '../levels/level-data';
-import { LEVEL_2_DATA, renderConveyors, getConveyorAt, spawnCementPie, updateCementPie, renderCementPie, Conveyor, CementPie } from '../levels/level2-conveyors';
-import { LEVEL_3_DATA, updateElevators, renderElevators, isOnElevator, Elevator } from '../levels/level3-elevators';
-import { LEVEL_4_DATA, renderRivets, checkRivetRemoval, allRivetsRemoved, Rivet } from '../levels/level4-rivets';
-
-interface Mario {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facingRight: boolean;
-  onGround: boolean;
-  climbing: boolean;
-  hasHammer: boolean;
-  hammerTimer: number;
-  walkFrame: number;
-  climbFrame: number;
-  animTimer: number;
-  dead: boolean;
-  width: number;
-  height: number;
-}
+import { LEVEL_2_DATA } from '../levels/level2-conveyors';
+import { LEVEL_3_DATA } from '../levels/level3-elevators';
+import { LEVEL_4_DATA } from '../levels/level4-rivets';
 
 interface Barrel {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  onGround: boolean;
-  width: number;
-  height: number;
-  scored: boolean;
+  onPlatform: boolean;
+  rollingRight: boolean;
+  animTick: number;
 }
 
 interface Fireball {
@@ -59,345 +42,247 @@ interface Fireball {
   y: number;
   vx: number;
   vy: number;
-  onGround: boolean;
-  width: number;
-  height: number;
-  animTimer: number;
+  onPlatform: boolean;
+  animTick: number;
 }
-
-interface HammerPickup {
-  x: number;
-  y: number;
-  collected: boolean;
-}
-
-const LEVEL_DATA_LIST: LevelData[] = [LEVEL_1_DATA, LEVEL_2_DATA, LEVEL_3_DATA, LEVEL_4_DATA];
 
 export class GameLevel {
-  private mario: Mario;
+  private levelData: LevelData;
+  private currentLevel: number;
+
+  private marioX: number;
+  private marioY: number;
+  private marioVx = 0;
+  private marioVy = 0;
+  private marioOnGround = false;
+  private marioClimbing = false;
+  private marioFacingRight = true;
+  private marioAlive = true;
+  private marioHasHammer = false;
+  private hammerTimer = 0;
+
   private barrels: Barrel[] = [];
   private fireballs: Fireball[] = [];
-  private cementPies: CementPie[] = [];
-  private hammers: HammerPickup[] = [];
-  private level: LevelData;
+  private barrelSpawnTimer = 0;
+  private barrelSpawnInterval = 180;
+
   private score = 0;
   private lives = 3;
-  private frameCount = 0;
-  private barrelSpawnTimer = 0;
-  private levelComplete = false;
-  private deathTimer = 0;
-  private currentLevel: number;
-  private dkAnimTimer = 0;
-  private dkThrowFrame = 0;
-  private bonusTimer = 5000;
-  private introTimer = 120;
-  private highScore = 0;
+  private bonus = 5000;
+  private bonusTimer = 0;
+  private tick = 0;
 
-  constructor(startLevel = 1, score = 0, lives = 3) {
-    this.currentLevel = startLevel;
+  private deathTimer = 0;
+  private levelComplete = false;
+  private levelCompleteTimer = 0;
+
+  private hammerPickups: { x: number; y: number; taken: boolean }[];
+
+  constructor(level: number, score: number, lives: number) {
+    this.currentLevel = level;
     this.score = score;
     this.lives = lives;
-    this.level = this.cloneLevelData(LEVEL_DATA_LIST[(startLevel - 1) % 4]);
-    this.mario = this.createMario();
-    this.hammers = this.level.hammerPositions.map(h => ({
-      x: h.x, y: h.y, collected: false,
-    }));
+    this.levelData = this.getLevelData(level);
+    this.marioX = this.levelData.marioStart.x;
+    this.marioY = this.levelData.marioStart.y;
+    this.hammerPickups = this.levelData.hammerPositions.map(h => ({ ...h, taken: false }));
+    this.bonus = 5000;
   }
 
-  private cloneLevelData(src: LevelData): LevelData {
-    const clone = { ...src,
-      platforms: src.platforms.map(p => ({ ...p })),
-      ladders: src.ladders.map(l => ({ ...l })),
-      hammerPositions: src.hammerPositions.map(h => ({ ...h })),
-    };
-    if ('rivets' in src) {
-      (clone as any).rivets = (src as any).rivets.map((r: Rivet) => ({ ...r }));
-    }
-    if ('conveyors' in src) {
-      (clone as any).conveyors = (src as any).conveyors.map((c: any) => ({ ...c }));
-    }
-    if ('elevators' in src) {
-      (clone as any).elevators = (src as any).elevators.map((e: any) => ({ ...e }));
-    }
-    return clone;
-  }
-
-  private createMario(): Mario {
-    return {
-      x: this.level.marioStart.x,
-      y: this.level.marioStart.y,
-      vx: 0, vy: 0,
-      facingRight: true,
-      onGround: false,
-      climbing: false,
-      hasHammer: false,
-      hammerTimer: 0,
-      walkFrame: 0,
-      climbFrame: 0,
-      animTimer: 0,
-      dead: false,
-      width: 12,
-      height: 16,
-    };
-  }
-
-  get isComplete(): boolean { return this.levelComplete; }
-  get isDead(): boolean { return this.mario.dead && this.deathTimer > 60; }
-  get isGameOver(): boolean { return this.lives <= 0; }
-  get currentScore(): number { return this.score; }
-  get currentLives(): number { return this.lives; }
-  get levelNumber(): number { return this.currentLevel; }
-
-  nextLevel(): GameLevel {
-    return new GameLevel(this.currentLevel + 1, this.score, this.lives);
-  }
-
-  reset(): void {
-    this.mario = this.createMario();
-    this.barrels = [];
-    this.fireballs = [];
-    this.cementPies = [];
-    this.barrelSpawnTimer = 0;
-    this.levelComplete = false;
-    this.bonusTimer = 5000;
-    this.introTimer = 90;
-    this.level = this.cloneLevelData(LEVEL_DATA_LIST[(this.currentLevel - 1) % 4]);
-    this.hammers = this.level.hammerPositions.map(h => ({
-      x: h.x, y: h.y, collected: false,
-    }));
-  }
-
-  private die(sound: Sound): void {
-    if (!this.mario.dead) {
-      this.mario.dead = true;
-      this.deathTimer = 0;
-      this.lives--;
-      sound.death();
+  private getLevelData(level: number): LevelData {
+    switch (level) {
+      case 2: return LEVEL_2_DATA;
+      case 3: return LEVEL_3_DATA;
+      case 4: return LEVEL_4_DATA;
+      default: return LEVEL_1_DATA;
     }
   }
+
+  getScore(): number { return this.score; }
+  getLives(): number { return this.lives; }
+  isComplete(): boolean { return this.levelComplete && this.levelCompleteTimer <= 0; }
+  isDead(): boolean { return !this.marioAlive && this.deathTimer <= 0; }
 
   update(input: Input, sound: Sound): void {
-    this.frameCount++;
+    this.tick++;
 
-    if (this.introTimer > 0) {
-      this.introTimer--;
+    if (!this.marioAlive) {
+      this.deathTimer--;
       return;
     }
 
-    if (this.mario.dead) {
-      this.deathTimer++;
+    if (this.levelComplete) {
+      this.levelCompleteTimer--;
       return;
-    }
-
-    if (this.frameCount % 60 === 0 && this.bonusTimer > 0) {
-      this.bonusTimer -= 100;
-    }
-
-    if (this.isLevel3()) updateElevators((this.level as any).elevators);
-    if (this.isLevel4()) {
-      const rivets = (this.level as any).rivets as Rivet[];
-      if (checkRivetRemoval(rivets, this.mario.x, this.mario.y + this.mario.height, this.mario.width)) {
-        this.score += 100;
-        sound.score();
-      }
-      if (allRivetsRemoved(rivets)) {
-        this.levelComplete = true;
-        this.score += 2000;
-        sound.levelClear();
-        return;
-      }
     }
 
     this.updateMario(input, sound);
-    this.updateBarrels(sound);
+    this.updateBarrels();
     this.updateFireballs();
-    this.updateCementPies();
     this.spawnBarrels();
     this.checkCollisions(sound);
+    this.updateBonus();
     this.checkHammerPickup(sound);
     this.checkLevelComplete(sound);
   }
 
-  private isLevel2(): boolean { return (this.currentLevel - 1) % 4 === 1; }
-  private isLevel3(): boolean { return (this.currentLevel - 1) % 4 === 2; }
-  private isLevel4(): boolean { return (this.currentLevel - 1) % 4 === 3; }
-
   private updateMario(input: Input, sound: Sound): void {
-    const m = this.mario;
-    m.animTimer++;
+    if (this.marioHasHammer) {
+      this.hammerTimer--;
+      if (this.hammerTimer <= 0) {
+        this.marioHasHammer = false;
+      }
+    }
 
-    if (m.climbing) {
-      m.vx = 0;
-      m.vy = 0;
-      if (input.up) m.vy = -CLIMB_SPEED;
-      if (input.down) m.vy = CLIMB_SPEED;
-      m.y += m.vy;
+    if (this.marioClimbing) {
+      this.marioVx = 0;
+      this.marioVy = 0;
 
-      if (m.vy !== 0 && m.animTimer % 10 === 0) {
-        m.climbFrame = m.climbFrame === 0 ? 1 : 0;
+      if (input.isDown(KEYS.UP)) {
+        this.marioY -= CLIMB_SPEED;
+      }
+      if (input.isDown(KEYS.DOWN)) {
+        this.marioY += CLIMB_SPEED;
       }
 
-      const feetY = m.y + m.height;
-      const ladder = isOnLadder(this.level.ladders, m.x, feetY - m.height / 2, m.width);
-      if (!ladder) {
-        m.climbing = false;
-        const landPlatform = isOnPlatform(this.level.platforms, m.x, feetY, m.width);
-        if (landPlatform) {
-          m.y = getPlatformYAtX(landPlatform, m.x + m.width / 2) - m.height;
-          m.onGround = true;
-          m.vy = 0;
-        } else {
-          m.onGround = false;
-        }
+      const onLadder = this.isOnLadder(this.marioX + 8, this.marioY + 16);
+      if (!onLadder) {
+        this.marioClimbing = false;
+      }
+      if (input.isDown(KEYS.LEFT) || input.isDown(KEYS.RIGHT)) {
+        this.marioClimbing = false;
       }
       return;
     }
 
-    m.vx = 0;
-    if (input.left) { m.vx = -MOVE_SPEED; m.facingRight = false; }
-    if (input.right) { m.vx = MOVE_SPEED; m.facingRight = true; }
+    if (input.isDown(KEYS.LEFT)) {
+      this.marioVx = -MOVE_SPEED;
+      this.marioFacingRight = false;
+    } else if (input.isDown(KEYS.RIGHT)) {
+      this.marioVx = MOVE_SPEED;
+      this.marioFacingRight = true;
+    } else {
+      this.marioVx = 0;
+    }
 
-    if (this.isLevel2()) {
-      const conveyor = getConveyorAt((this.level as any).conveyors, m.x + m.width / 2, m.y + m.height);
-      if (conveyor && m.onGround) {
-        m.vx += conveyor.direction * conveyor.speed;
+    if (this.marioOnGround && input.isJustPressed(KEYS.JUMP)) {
+      this.marioVy = JUMP_FORCE;
+      this.marioOnGround = false;
+      sound.play(440, 0.1, 'square', 0.05);
+    }
+
+    if (input.isDown(KEYS.UP)) {
+      const onLadder = this.isOnLadder(this.marioX + 8, this.marioY + 16);
+      if (onLadder && this.marioOnGround) {
+        this.marioClimbing = true;
+        return;
+      }
+    }
+    if (input.isDown(KEYS.DOWN)) {
+      const belowLadder = this.isOnLadder(this.marioX + 8, this.marioY + 20);
+      if (belowLadder) {
+        this.marioClimbing = true;
+        return;
       }
     }
 
-    if (this.isLevel3()) {
-      const elevator = isOnElevator((this.level as any).elevators, m.x, m.y + m.height, m.width);
-      if (elevator) {
-        m.y += elevator.speed * elevator.direction;
-        m.onGround = true;
-        m.vy = 0;
+    this.marioVy += GRAVITY;
+    if (this.marioVy > MAX_FALL_SPEED) this.marioVy = MAX_FALL_SPEED;
+
+    this.marioX += this.marioVx;
+    this.marioY += this.marioVy;
+
+    if (this.marioX < 0) this.marioX = 0;
+    if (this.marioX > SCREEN_WIDTH - 16) this.marioX = SCREEN_WIDTH - 16;
+
+    this.marioOnGround = false;
+    for (const p of this.levelData.platforms) {
+      const platY = getPlatformYAtX(p, this.marioX + 8);
+      if (this.marioY + 16 >= platY && this.marioY + 16 <= platY + 6 &&
+          this.marioX + 12 > p.x && this.marioX + 4 < p.x + p.width &&
+          this.marioVy >= 0) {
+        this.marioY = platY - 16;
+        this.marioVy = 0;
+        this.marioOnGround = true;
+        break;
       }
     }
 
-    if (input.jump && m.onGround) {
-      m.vy = JUMP_FORCE;
-      m.onGround = false;
-      sound.jump();
-    }
-
-    if (!m.onGround) {
-      m.vy += GRAVITY;
-    }
-
-    m.x += m.vx;
-    m.y += m.vy;
-
-    if (m.x < 0) m.x = 0;
-    if (m.x > SCREEN_WIDTH - m.width) m.x = SCREEN_WIDTH - m.width;
-
-    if (m.y > 160) {
+    if (this.marioY > SCREEN_HEIGHT) {
       this.die(sound);
-      return;
-    }
-
-    const platform = isOnPlatform(this.level.platforms, m.x, m.y + m.height, m.width);
-    if (platform && m.vy >= 0) {
-      m.y = getPlatformYAtX(platform, m.x + m.width / 2) - m.height;
-      m.vy = 0;
-      m.onGround = true;
-    } else if (m.vy > 0 && !this.isLevel3()) {
-      m.onGround = false;
-    }
-
-    if ((input.up || input.down) && m.onGround) {
-      const ladder = isOnLadder(this.level.ladders, m.x, m.y + m.height, m.width);
-      if (ladder) {
-        m.climbing = true;
-        m.x = ladder.x - m.width / 2 + 4;
-        return;
-      }
-      const ladderAbove = isOnLadder(this.level.ladders, m.x, m.y - 4, m.width);
-      if (ladderAbove && input.up) {
-        m.climbing = true;
-        m.x = ladderAbove.x - m.width / 2 + 4;
-        return;
-      }
-    }
-
-    if (m.vx !== 0 && m.onGround && m.animTimer % 8 === 0) {
-      m.walkFrame = m.walkFrame === 0 ? 1 : 0;
-    }
-
-    if (m.hasHammer) {
-      m.hammerTimer--;
-      if (m.hammerTimer <= 0) {
-        m.hasHammer = false;
-      }
-      if (m.animTimer % 8 < 4) {
-        m.walkFrame = 1;
-      } else {
-        m.walkFrame = 0;
-      }
     }
   }
 
-  private get difficulty(): number {
-    return Math.min(5, Math.ceil(this.currentLevel / 4));
+  private isOnLadder(x: number, y: number): boolean {
+    for (const l of this.levelData.ladders) {
+      if (l.broken) continue;
+      if (x >= l.x && x <= l.x + 16 &&
+          y >= l.y && y <= l.y + l.height + 8) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private spawnBarrels(): void {
-    if (this.isLevel4()) return;
-
     this.barrelSpawnTimer++;
-    this.dkAnimTimer++;
-    const spawnInterval = Math.max(60, 180 - this.difficulty * 20);
-    if (this.barrelSpawnTimer >= spawnInterval) {
+    if (this.barrelSpawnTimer >= this.barrelSpawnInterval) {
       this.barrelSpawnTimer = 0;
-      this.dkThrowFrame = 20;
-      const dk = this.level.dkPosition;
+      const dk = this.levelData.dkPosition;
       this.barrels.push({
-        x: dk.x + 20, y: dk.y + 8,
-        vx: BARREL_SPEED * (1 + this.difficulty * 0.1),
+        x: dk.x + 32,
+        y: dk.y + 24,
+        vx: BARREL_SPEED_X,
         vy: 0,
-        onGround: false,
-        width: 10, height: 10,
-        scored: false,
+        onPlatform: false,
+        rollingRight: true,
+        animTick: 0,
       });
     }
-    if (this.dkThrowFrame > 0) this.dkThrowFrame--;
   }
 
-  private updateBarrels(sound: Sound): void {
+  private updateBarrels(): void {
     for (let i = this.barrels.length - 1; i >= 0; i--) {
       const b = this.barrels[i];
+      b.animTick++;
 
-      if (!b.onGround) {
-        b.vy += GRAVITY;
-      }
+      b.vy += GRAVITY;
+      if (b.vy > BARREL_FALL_SPEED) b.vy = BARREL_FALL_SPEED;
 
       b.x += b.vx;
       b.y += b.vy;
 
-      const platform = isOnPlatform(this.level.platforms, b.x, b.y + b.height, b.width);
-      if (platform && b.vy >= 0) {
-        b.y = getPlatformYAtX(platform, b.x + b.width / 2) - b.height;
-        b.vy = 0;
-        b.onGround = true;
+      b.onPlatform = false;
+      for (const p of this.levelData.platforms) {
+        const platY = getPlatformYAtX(p, b.x + 8);
+        if (b.y + 16 >= platY && b.y + 16 <= platY + 8 &&
+            b.x + 12 > p.x && b.x + 4 < p.x + p.width &&
+            b.vy >= 0) {
+          b.y = platY - 16;
+          b.vy = 0;
+          b.onPlatform = true;
 
-        if (platform.slope !== 0) {
-          b.vx = platform.slope < 0 ? -BARREL_SPEED : BARREL_SPEED;
+          const slope = p.slope;
+          if (slope < 0) {
+            b.vx = -BARREL_SPEED_X;
+            b.rollingRight = false;
+          } else if (slope > 0) {
+            b.vx = BARREL_SPEED_X;
+            b.rollingRight = true;
+          }
+          break;
         }
-      } else if (b.vy > 0) {
-        b.onGround = false;
       }
 
-      if (b.onGround && (b.x <= 8 || b.x >= SCREEN_WIDTH - 18)) {
-        b.onGround = false;
-        b.vy = 0;
-      }
-
-      if (b.y > 170 || b.x < -20 || b.x > SCREEN_WIDTH + 20) {
+      if (b.y > SCREEN_HEIGHT || b.x < -20 || b.x > SCREEN_WIDTH + 20) {
         this.barrels.splice(i, 1);
-        if (Math.random() < 0.3 && this.fireballs.length < 3) {
+        if (this.fireballs.length < 5 && Math.random() < 0.3) {
           this.fireballs.push({
-            x: b.x, y: 142,
-            vx: FIREBALL_SPEED * (this.mario.x > b.x ? 1 : -1),
-            vy: 0, onGround: true,
-            width: 6, height: 6, animTimer: 0,
+            x: 24, y: 136,
+            vx: FIREBALL_SPEED,
+            vy: 0,
+            onPlatform: false,
+            animTick: 0,
           });
         }
       }
@@ -405,104 +290,80 @@ export class GameLevel {
   }
 
   private updateFireballs(): void {
-    for (let i = this.fireballs.length - 1; i >= 0; i--) {
-      const f = this.fireballs[i];
-      f.animTimer++;
-      if (f.animTimer % 60 === 0) {
-        f.vx = FIREBALL_SPEED * (this.mario.x > f.x ? 1 : -1);
-      }
+    for (const f of this.fireballs) {
+      f.animTick++;
+
+      const dx = this.marioX - f.x;
+      f.vx = dx > 0 ? FIREBALL_SPEED : -FIREBALL_SPEED;
+
+      f.vy += GRAVITY;
+      if (f.vy > MAX_FALL_SPEED) f.vy = MAX_FALL_SPEED;
 
       f.x += f.vx;
-      if (!f.onGround) f.vy += GRAVITY;
       f.y += f.vy;
 
-      if (f.y > 170 || f.x < -20 || f.x > SCREEN_WIDTH + 20) {
-        this.fireballs.splice(i, 1);
-        continue;
+      for (const p of this.levelData.platforms) {
+        const platY = getPlatformYAtX(p, f.x + 8);
+        if (f.y + 16 >= platY && f.y + 16 <= platY + 8 &&
+            f.x + 12 > p.x && f.x + 4 < p.x + p.width &&
+            f.vy >= 0) {
+          f.y = platY - 16;
+          f.vy = 0;
+          f.onPlatform = true;
+          break;
+        }
       }
 
-      const platform = isOnPlatform(this.level.platforms, f.x, f.y + f.height, f.width);
-      if (platform && f.vy >= 0) {
-        f.y = getPlatformYAtX(platform, f.x + f.width / 2) - f.height;
-        f.vy = 0;
-        f.onGround = true;
-      }
-
-      if (f.x <= 8 || f.x >= SCREEN_WIDTH - 14) {
-        const ladder = isOnLadder(this.level.ladders, f.x, f.y + f.height, f.width);
-        if (ladder && Math.random() < 0.5) {
-          f.vy = -CLIMB_SPEED;
-          f.onGround = false;
-        } else {
-          f.vx = -f.vx;
+      const nearLadder = this.levelData.ladders.find(l =>
+        !l.broken && Math.abs(f.x + 8 - (l.x + 8)) < 8 && f.y + 16 >= l.y && f.y < l.y + l.height
+      );
+      if (nearLadder && f.onPlatform && Math.random() < 0.02) {
+        if (this.marioY < f.y) {
+          f.y -= 2;
+          f.vy = -2;
+          f.onPlatform = false;
         }
       }
     }
   }
 
-  private updateCementPies(): void {
-    if (!this.isLevel2()) return;
-    const conveyors = (this.level as any).conveyors as Conveyor[];
-    if (this.frameCount % 180 === 0 && this.cementPies.length < 4) {
-      const pie = spawnCementPie(conveyors);
-      if (pie) this.cementPies.push(pie);
-    }
-    for (let i = this.cementPies.length - 1; i >= 0; i--) {
-      if (!updateCementPie(this.cementPies[i], conveyors)) {
-        this.cementPies.splice(i, 1);
-      }
-    }
-  }
-
   private checkCollisions(sound: Sound): void {
-    const mRect: Rect = {
-      x: this.mario.x + 2, y: this.mario.y + 2,
-      width: this.mario.width - 4, height: this.mario.height - 4,
-    };
+    const marioRect: Rect = { x: this.marioX + 2, y: this.marioY + 2, width: 12, height: 14 };
 
     for (let i = this.barrels.length - 1; i >= 0; i--) {
       const b = this.barrels[i];
-      const bRect: Rect = { x: b.x, y: b.y, width: b.width, height: b.height };
+      const barrelRect: Rect = { x: b.x + 2, y: b.y + 2, width: 12, height: 12 };
 
-      if (this.mario.hasHammer && rectsOverlap(mRect, bRect)) {
+      if (this.marioHasHammer && rectsOverlap(marioRect, { x: b.x - 4, y: b.y - 4, width: 24, height: 24 })) {
         this.barrels.splice(i, 1);
         this.score += 300;
-        sound.hammer();
+        sound.play(880, 0.15, 'square', 0.05);
         continue;
       }
 
-      if (!this.mario.onGround && this.mario.vy > 0 &&
-          this.mario.y + this.mario.height < b.y + 4 &&
-          Math.abs(this.mario.x - b.x) < 16 && !b.scored) {
-        b.scored = true;
-        this.score += 100;
-        sound.score();
-        continue;
-      }
-
-      if (rectsOverlap(mRect, bRect)) {
+      if (rectsOverlap(marioRect, barrelRect)) {
         this.die(sound);
         return;
       }
+
+      if (this.marioOnGround && !this.marioClimbing && this.marioVy === 0 &&
+          b.y + 16 > this.marioY + 16 && b.y < this.marioY + 24 &&
+          Math.abs(b.x + 8 - (this.marioX + 8)) < 20) {
+      }
     }
 
-    for (const f of this.fireballs) {
-      const fRect: Rect = { x: f.x, y: f.y, width: f.width, height: f.height };
-      if (this.mario.hasHammer && rectsOverlap(mRect, fRect)) {
-        f.x = -100;
-        this.score += 200;
-        sound.hammer();
+    for (let i = this.fireballs.length - 1; i >= 0; i--) {
+      const f = this.fireballs[i];
+      const fireRect: Rect = { x: f.x + 2, y: f.y + 2, width: 12, height: 12 };
+
+      if (this.marioHasHammer && rectsOverlap(marioRect, { x: f.x - 4, y: f.y - 4, width: 24, height: 24 })) {
+        this.fireballs.splice(i, 1);
+        this.score += 500;
+        sound.play(880, 0.15, 'square', 0.05);
         continue;
       }
-      if (rectsOverlap(mRect, fRect)) {
-        this.die(sound);
-        return;
-      }
-    }
 
-    for (const pie of this.cementPies) {
-      const pRect: Rect = { x: pie.x, y: pie.y, width: pie.width, height: pie.height };
-      if (rectsOverlap(mRect, pRect)) {
+      if (rectsOverlap(marioRect, fireRect)) {
         this.die(sound);
         return;
       }
@@ -510,117 +371,113 @@ export class GameLevel {
   }
 
   private checkHammerPickup(sound: Sound): void {
-    for (const h of this.hammers) {
-      if (h.collected) continue;
-      if (Math.abs(this.mario.x - h.x) < 12 && Math.abs(this.mario.y - h.y) < 12) {
-        h.collected = true;
-        this.mario.hasHammer = true;
-        this.mario.hammerTimer = 300;
-        sound.hammer();
+    for (const h of this.hammerPickups) {
+      if (h.taken) continue;
+      if (Math.abs(this.marioX + 8 - (h.x + 4)) < 12 &&
+          Math.abs(this.marioY + 8 - (h.y + 4)) < 12) {
+        h.taken = true;
+        this.marioHasHammer = true;
+        this.hammerTimer = HAMMER_DURATION_FRAMES;
+        sound.play(660, 0.2, 'square', 0.05);
       }
     }
   }
 
-  private checkLevelComplete(sound: Sound): void {
-    if (this.levelComplete) return;
-    const p = this.level.paulinePosition;
-    if (Math.abs(this.mario.x - p.x) < 20 && Math.abs(this.mario.y - p.y) < 20) {
+  private checkLevelComplete(_sound: Sound): void {
+    const paul = this.levelData.paulinePosition;
+    if (Math.abs(this.marioX + 8 - (paul.x + 8)) < 16 &&
+        Math.abs(this.marioY + 8 - (paul.y + 12)) < 16) {
       this.levelComplete = true;
-      this.score += this.bonusTimer + 1000;
-      if (this.score > this.highScore) this.highScore = this.score;
-      sound.levelClear();
+      this.levelCompleteTimer = 120;
+      this.score += this.bonus;
     }
+  }
+
+  private updateBonus(): void {
+    this.bonusTimer++;
+    if (this.bonusTimer >= BONUS_TICK_FRAMES) {
+      this.bonusTimer = 0;
+      this.bonus = Math.max(0, this.bonus - 100);
+    }
+  }
+
+  private die(sound: Sound): void {
+    this.marioAlive = false;
+    this.deathTimer = 90;
+    this.lives--;
+    sound.play(220, 0.3, 'square', 0.05);
   }
 
   render(renderer: Renderer): void {
-    renderer.clear('#000000');
+    renderer.clear();
 
-    renderLevel(renderer, this.level);
+    drawLevel(renderer, this.levelData);
 
-    if (this.isLevel2()) {
-      renderConveyors(renderer, (this.level as any).conveyors, this.frameCount);
-    }
-    if (this.isLevel3()) {
-      renderElevators(renderer, (this.level as any).elevators);
-    }
-    if (this.isLevel4()) {
-      renderRivets(renderer, (this.level as any).rivets);
-    }
+    this.drawHUD(renderer);
 
-    for (const h of this.hammers) {
-      if (!h.collected) {
-        renderer.drawSprite(HAMMER_SPRITE, HAMMER_PALETTE, h.x, h.y);
+    const dk = this.levelData.dkPosition;
+    renderer.drawSprite(getDKFrame(this.tick), dk.x, dk.y);
+
+    const paul = this.levelData.paulinePosition;
+    renderer.drawSprite(PAULINE, paul.x, paul.y);
+
+    for (const h of this.hammerPickups) {
+      if (!h.taken) {
+        renderer.drawSprite(HAMMER, h.x, h.y);
       }
     }
 
-    const p = this.level.paulinePosition;
-    renderer.drawSprite(PAULINE_SPRITE, PAULINE_PALETTE, p.x, p.y);
-
-    const dk = this.level.dkPosition;
-    const dkDrawX = dk.x + (this.dkThrowFrame > 0 ? (this.dkThrowFrame % 4 < 2 ? -2 : 2) : 0);
-    renderer.drawSprite(DK_SPRITE, DK_PALETTE, dkDrawX, dk.y);
+    renderer.drawSprite(OIL_DRUM, 16, 136);
 
     for (const b of this.barrels) {
-      renderer.drawSprite(BARREL_SPRITE, BARREL_PALETTE, b.x, b.y);
+      renderer.drawSprite(getBarrelFrame(b.animTick), Math.round(b.x), Math.round(b.y));
     }
 
     for (const f of this.fireballs) {
-      renderer.drawSprite(FIREBALL_SPRITE, FIREBALL_PALETTE, f.x, f.y);
+      renderer.drawSprite(getFireballFrame(f.animTick), Math.round(f.x), Math.round(f.y));
     }
 
-    for (const pie of this.cementPies) {
-      renderCementPie(renderer, pie);
-    }
+    this.drawMario(renderer);
 
-    this.renderMario(renderer);
-    this.renderHUD(renderer);
+    renderer.flush();
   }
 
-  private renderMario(renderer: Renderer): void {
-    const m = this.mario;
-    if (m.dead && this.deathTimer % 10 < 5) return;
+  private drawMario(renderer: Renderer): void {
+    let frame: SpriteFrame;
 
-    let sprite: number[][];
-    if (m.climbing) {
-      sprite = m.climbFrame === 0 ? MARIO_CLIMB1 : MARIO_CLIMB2;
-    } else if (m.hasHammer) {
-      sprite = MARIO_HAMMER;
-    } else if (!m.onGround) {
-      sprite = MARIO_JUMP_RIGHT;
-    } else if (m.vx !== 0) {
-      sprite = m.walkFrame === 0 ? MARIO_STAND_RIGHT : MARIO_WALK1_RIGHT;
+    if (!this.marioAlive) {
+      frame = MARIO_DEATH;
+    } else if (this.marioClimbing) {
+      frame = getMarioClimbFrame(this.tick);
+    } else if (this.marioHasHammer) {
+      frame = (Math.floor(this.tick / 8) % 2 === 0) ? MARIO_HAMMER1 : MARIO_HAMMER2;
+    } else if (!this.marioOnGround) {
+      frame = MARIO_JUMP_R;
+    } else if (this.marioVx !== 0) {
+      frame = getMarioWalkFrame(this.tick);
     } else {
-      sprite = MARIO_STAND_RIGHT;
+      frame = MARIO_STAND_R;
     }
 
-    renderer.drawSprite(sprite, MARIO_PALETTE, m.x, m.y, !m.facingRight);
+    renderer.drawSprite(frame, Math.round(this.marioX), Math.round(this.marioY), !this.marioFacingRight);
   }
 
-  private renderHUD(renderer: Renderer): void {
-    const { ctx } = renderer;
-    const scoreStr = String(this.score).padStart(6, '0');
-    const highStr = String(this.highScore).padStart(6, '0');
+  private drawHUD(renderer: Renderer): void {
+    const white: Palette = [[0,0,0], [255,255,255], [255,255,255], [255,255,255]];
+    const cyan: Palette = [[0,0,0], [16,239,255], [16,239,255], [16,239,255]];
+    const yellow: Palette = [[0,0,0], [255,255,0], [255,255,0], [255,255,0]];
 
-    drawText(ctx, `1.${scoreStr}`, 16, 9, COLORS.WHITE);
-    drawText(ctx, `TOP.${highStr}`, 100, 9, COLORS.WHITE);
+    drawText(renderer, '1', 8, 0, white);
+    drawNumber(renderer, this.score, 24, 0, 6, white);
 
-    if (this.introTimer > 0) {
-      drawText(ctx, 'HOW HIGH CAN', 60, 60, COLORS.BLUE);
-      drawText(ctx, 'YOU GET?', 78, 72, COLORS.BLUE);
-    }
+    drawText(renderer, 'TOP', 104, 0, cyan);
+    drawNumber(renderer, 0, 136, 0, 6, cyan);
+
+    drawText(renderer, 'BONUS', 192, 0, yellow);
+    drawNumber(renderer, this.bonus, 200, 8, 4, yellow);
 
     for (let i = 0; i < this.lives; i++) {
-      renderer.fillRect(6 + i * 12, 15, 2, 1, COLORS.DK_MEDIUM);
-      renderer.fillRect(5 + i * 12, 16, 4, 2, COLORS.DK_MEDIUM);
-      renderer.fillRect(5 + i * 12, 18, 1, 2, COLORS.DK_MEDIUM);
-      renderer.fillRect(8 + i * 12, 18, 1, 2, COLORS.DK_MEDIUM);
-    }
-
-    const levelNames = ['25m', '50m', '75m', '100m'];
-    drawText(ctx, `L=${String(this.currentLevel).padStart(2, '0')}`, 160, 9, COLORS.BLUE);
-
-    if (this.bonusTimer > 0) {
-      drawText(ctx, String(this.bonusTimer), 192, 9, COLORS.YELLOW);
+      renderer.fillRect(8 + i * 10, 8, 8, 8, 255, 66, 41);
     }
   }
 }

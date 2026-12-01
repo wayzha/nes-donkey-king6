@@ -1,4 +1,9 @@
 import { SCREEN_WIDTH, SCREEN_HEIGHT, SCALE } from './constants';
+import {
+  renderTile, renderSprite, renderTilemap,
+  BG_PALETTES, OBJ_PALETTES,
+  type Palette, type SpriteFrame, type TileEntry,
+} from './tile-engine';
 
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
@@ -17,9 +22,17 @@ export class Renderer {
     this.imageData = ctx.createImageData(SCREEN_WIDTH, SCREEN_HEIGHT);
   }
 
-  clear(color = '#000000'): void {
-    this.ctx.fillStyle = color;
-    this.ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  clear(): void {
+    const data = this.imageData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+      data[i + 3] = 255;
+    }
+  }
+
+  beginPixelMode(): void {
   }
 
   setPixel(x: number, y: number, r: number, g: number, b: number): void {
@@ -31,34 +44,52 @@ export class Renderer {
     this.imageData.data[idx + 3] = 255;
   }
 
-  beginPixelMode(): void {
-    this.imageData = this.ctx.getImageData(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-  }
-
   endPixelMode(): void {
     this.ctx.putImageData(this.imageData, 0, 0);
   }
 
-  fillRect(x: number, y: number, w: number, h: number, color: string): void {
-    this.ctx.fillStyle = color;
-    this.ctx.fillRect(Math.floor(x), Math.floor(y), w, h);
+  drawTile(
+    tileIndex: number,
+    palette: Palette,
+    x: number, y: number,
+    flipH = false, flipV = false,
+    transparentZero = false
+  ): void {
+    renderTile(this.imageData, tileIndex, palette, x, y, flipH, flipV, transparentZero);
   }
 
-  drawSprite(pixels: number[][], palette: readonly (readonly [number, number, number])[], x: number, y: number, flipX = false): void {
-    const sx = Math.floor(x);
-    const sy = Math.floor(y);
-    for (let py = 0; py < pixels.length; py++) {
-      const row = pixels[py];
-      for (let px = 0; px < row.length; px++) {
-        const colorIdx = row[flipX ? row.length - 1 - px : px];
-        if (colorIdx === 0) continue;
-        const [r, g, b] = palette[colorIdx];
-        this.fillRect(sx + px, sy + py, 1, 1, `rgb(${r},${g},${b})`);
+  drawBgTile(tileIndex: number, paletteIndex: number, x: number, y: number, flipH = false, flipV = false): void {
+    renderTile(this.imageData, tileIndex, BG_PALETTES[paletteIndex], x, y, flipH, flipV, false);
+  }
+
+  drawSprite(frame: SpriteFrame, x: number, y: number, flipH = false): void {
+    renderSprite(this.imageData, frame, x, y, flipH);
+  }
+
+  drawTilemap(tilemap: TileEntry[][], offsetX: number, offsetY: number): void {
+    renderTilemap(this.imageData, tilemap, offsetX, offsetY);
+  }
+
+  fillRect(x: number, y: number, w: number, h: number, r: number, g: number, b: number): void {
+    const data = this.imageData.data;
+    for (let py = y; py < y + h; py++) {
+      if (py < 0 || py >= SCREEN_HEIGHT) continue;
+      for (let px = x; px < x + w; px++) {
+        if (px < 0 || px >= SCREEN_WIDTH) continue;
+        const idx = (py * SCREEN_WIDTH + px) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 255;
       }
     }
   }
 
+  flush(): void {
+    this.ctx.putImageData(this.imageData, 0, 0);
+  }
+
   getImageData(): ImageData {
-    return this.ctx.getImageData(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    return this.imageData;
   }
 }

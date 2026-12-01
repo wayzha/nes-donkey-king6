@@ -7,3 +7,11 @@ baseline/vram.bin
 baseline/registers.json
 baseline-gameplay/
 tools/mgba-capture-input
+reverse/dumps/
+reverse/states/*_ewram.bin
+reverse/states/*_fb.bin
+reverse/states/*_io.bin
+reverse/states/*_oam.bin
+reverse/states/*_palette.bin
+reverse/states/*_vram.bin
+reverse/states/gameplay_render.png

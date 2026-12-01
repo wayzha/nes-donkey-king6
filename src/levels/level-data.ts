@@ -1,5 +1,6 @@
 import { Renderer } from '../engine/renderer';
-import { COLORS, SCREEN_WIDTH, SCREEN_HEIGHT } from '../engine/constants';
+import { SCREEN_WIDTH, SCREEN_HEIGHT, TILE_SIZE } from '../engine/constants';
+import { BG_PALETTES, type Palette } from '../engine/tile-engine';
 
 export interface Platform {
   x: number;
@@ -36,79 +37,100 @@ export const LEVEL_1_DATA: LevelData = {
 
     { x: 16, y: 56, width: 208, slope: 0.04 },
 
-    { x: 40, y: 32, width: 160, slope: 0 },
-
-    { x: 56, y: 20, width: 80, slope: 0 },
+    { x: 40, y: 36, width: 160, slope: 0 },
   ],
   ladders: [
-    { x: 100, y: 128, height: 24 },
-    { x: 180, y: 128, height: 24 },
-
-    { x: 60, y: 104, height: 24 },
-    { x: 140, y: 104, height: 24 },
-
+    { x: 200, y: 128, height: 24 },
+    { x: 56, y: 104, height: 24 },
+    { x: 120, y: 104, height: 24, broken: true },
+    { x: 176, y: 80, height: 24 },
+    { x: 56, y: 56, height: 24 },
+    { x: 136, y: 56, height: 24 },
+    { x: 72, y: 36, height: 20 },
+    { x: 200, y: 56, height: 24 },
+    { x: 40, y: 128, height: 24 },
+    { x: 136, y: 128, height: 24 },
     { x: 100, y: 80, height: 24 },
-    { x: 200, y: 80, height: 24 },
-
-    { x: 60, y: 56, height: 24 },
-    { x: 160, y: 56, height: 24 },
-
-    { x: 120, y: 32, height: 24 },
-
-    { x: 90, y: 20, height: 12 },
+    { x: 40, y: 80, height: 24, broken: true },
   ],
-  marioStart: { x: 32, y: 136 },
-  dkPosition: { x: 32, y: 16 },
-  paulinePosition: { x: 112, y: 8 },
+  marioStart: { x: 24, y: 136 },
+  dkPosition: { x: 24, y: 8 },
+  paulinePosition: { x: 112, y: 12 },
   hammerPositions: [
-    { x: 24, y: 72 },
-    { x: 200, y: 120 },
+    { x: 24, y: 80 },
+    { x: 200, y: 56 },
   ],
 };
+
+// CHR PT1 girder tile index and ladder tile index (from reverse analysis)
+const GIRDER_TILE = 0x14C;
+const LADDER_TILE_L = 0x16A;
+const LADDER_TILE_R = 0x16B;
+
+const GIRDER_PALETTE: Palette = [[0,0,0], [16,239,255], [255,222,181], [82,74,255]];
+const LADDER_PALETTE: Palette = [[0,0,0], [255,255,0], [255,255,0], [255,255,0]];
 
 export function getPlatformYAtX(platform: Platform, x: number): number {
   return platform.y + (x - platform.x) * platform.slope;
 }
 
-export function isOnPlatform(platforms: Platform[], x: number, y: number, width: number): Platform | null {
+export function isOnPlatform(
+  platforms: Platform[],
+  x: number,
+  y: number,
+  width: number,
+): Platform | null {
   for (const p of platforms) {
-    if (x + width > p.x && x < p.x + p.width) {
-      const py = getPlatformYAtX(p, x + width / 2);
-      if (Math.abs(y - py) < 4) {
-        return p;
-      }
+    const platY = getPlatformYAtX(p, x + width / 2);
+    if (y >= platY - 2 && y <= platY + 6 &&
+        x + width > p.x && x < p.x + p.width) {
+      return p;
     }
   }
   return null;
 }
 
-export function isOnLadder(ladders: Ladder[], x: number, y: number, width: number): Ladder | null {
-  const cx = x + width / 2;
+export function isOnLadder(
+  ladders: Ladder[],
+  x: number,
+  y: number,
+  width: number,
+): Ladder | null {
   for (const l of ladders) {
-    if (Math.abs(cx - (l.x + 4)) < 8 && y >= l.y && y <= l.y + l.height) {
+    if (l.broken) continue;
+    if (x + width > l.x && x < l.x + 16 &&
+        y >= l.y && y <= l.y + l.height + 8) {
       return l;
     }
   }
   return null;
 }
 
-export function renderLevel(renderer: Renderer, level: LevelData): void {
-  for (const p of level.platforms) {
-    for (let x = p.x; x < p.x + p.width; x++) {
-      const y = Math.floor(getPlatformYAtX(p, x));
-      const stripe = (x % 4) < 2;
-      renderer.fillRect(x, y, 1, 1, stripe ? COLORS.GIRDER : COLORS.GIRDER_DARK);
-      renderer.fillRect(x, y + 1, 1, 1, stripe ? COLORS.GIRDER_DARK : COLORS.GIRDER);
-      renderer.fillRect(x, y + 2, 1, 1, stripe ? COLORS.GIRDER : COLORS.GIRDER_DARK);
-      renderer.fillRect(x, y + 3, 1, 1, stripe ? COLORS.GIRDER_DARK : COLORS.GIRDER);
-    }
+export function drawGirder(renderer: Renderer, platform: Platform): void {
+  const tilesWide = Math.ceil(platform.width / TILE_SIZE);
+  for (let i = 0; i < tilesWide; i++) {
+    const tx = platform.x + i * TILE_SIZE;
+    const ty = Math.round(getPlatformYAtX(platform, tx + 4));
+    renderer.drawTile(GIRDER_TILE, GIRDER_PALETTE, tx, ty, false, false, false);
   }
+}
 
-  for (const l of level.ladders) {
-    renderer.fillRect(l.x, l.y, 2, l.height, COLORS.LADDER);
-    renderer.fillRect(l.x + 6, l.y, 2, l.height, COLORS.LADDER);
-    for (let ry = 0; ry < l.height; ry += 4) {
-      renderer.fillRect(l.x, l.y + ry, 8, 1, COLORS.LADDER);
+export function drawLadder(renderer: Renderer, ladder: Ladder): void {
+  const tilesHigh = Math.ceil(ladder.height / TILE_SIZE);
+  for (let i = 0; i < tilesHigh; i++) {
+    const ty = ladder.y + i * TILE_SIZE;
+    renderer.drawTile(LADDER_TILE_L, LADDER_PALETTE, ladder.x, ty, false, false, false);
+    renderer.drawTile(LADDER_TILE_R, LADDER_PALETTE, ladder.x + TILE_SIZE, ty, false, false, false);
+  }
+}
+
+export function drawLevel(renderer: Renderer, data: LevelData): void {
+  for (const p of data.platforms) {
+    drawGirder(renderer, p);
+  }
+  for (const l of data.ladders) {
+    if (!l.broken) {
+      drawLadder(renderer, l);
     }
   }
 }

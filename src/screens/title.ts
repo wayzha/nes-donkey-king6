@@ -6,7 +6,7 @@ export class TitleScreen {
   private blinkTimer = 0;
 
   render(renderer: Renderer): void {
-    renderer.clear('#000000');
+    renderer.clear();
     renderer.beginPixelMode();
 
     for (let y = 0; y < TITLE_SCREEN_RLE.length; y++) {

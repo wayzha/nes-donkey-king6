@@ -1,5 +1,5 @@
 import { Renderer } from '../engine/renderer';
-import { COLORS, SCREEN_WIDTH } from '../engine/constants';
+import { SCREEN_WIDTH } from '../engine/constants';
 import { LevelData, Platform, Ladder, getPlatformYAtX } from './level-data';
 
 export interface Conveyor {
@@ -59,10 +59,11 @@ export function renderConveyors(renderer: Renderer, conveyors: Conveyor[], frame
     const offset = Math.floor(frame * c.speed * c.direction) % 8;
     for (let x = c.x; x < c.x + c.width; x++) {
       const pattern = ((x + offset) % 8) < 4;
-      renderer.fillRect(x, c.y, 1, 2, pattern ? COLORS.GIRDER : COLORS.GIRDER_DARK);
+      const [cr, cg, cb] = pattern ? [82, 74, 255] : [33, 33, 214];
+      renderer.fillRect(x, c.y, 1, 2, cr, cg, cb);
     }
     for (let ax = c.x + 10; ax < c.x + c.width - 10; ax += 30) {
-      renderer.fillRect(ax, c.y - 1, 4, 1, COLORS.WHITE);
+      renderer.fillRect(ax, c.y - 1, 4, 1, 255, 255, 255);
     }
   }
 }
@@ -92,8 +93,8 @@ export function updateCementPie(pie: CementPie, conveyors: Conveyor[]): boolean 
 }
 
 export function renderCementPie(renderer: Renderer, pie: CementPie): void {
-  renderer.fillRect(pie.x, pie.y, pie.width, pie.height, COLORS.GIRDER);
-  renderer.fillRect(pie.x + 1, pie.y + 1, pie.width - 2, pie.height - 2, COLORS.GIRDER_DARK);
+  renderer.fillRect(pie.x, pie.y, pie.width, pie.height, 82, 74, 255);
+  renderer.fillRect(pie.x + 1, pie.y + 1, pie.width - 2, pie.height - 2, 33, 33, 214);
 }
 
 export function getConveyorAt(conveyors: Conveyor[], x: number, y: number): Conveyor | null {
