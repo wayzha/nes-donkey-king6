@@ -15,7 +15,6 @@
 import { GameState } from './state';
 import { getCurrentDifficulty } from './dk';
 import { applyGravity } from './physics';
-import { drawEntity16x16 } from '../engine/sprite-draw';
 import {
   Phase_75M,
   PlatformSprite_Downward_NoBGPriorityPoint,
@@ -213,8 +212,45 @@ function setPlatformPropNoBG(s: GameState, oamBase: number): void {
 // ─── Springboards ───────────────────────────────────────────────────────────
 
 /**
+ * Write a springboard as a 2×2 sprite (4 OAM entries) at the given position.
+ * Column-major: entries 0,1 = left column (top,bottom), entries 2,3 = right column.
+ * Uses tile, tile+1, tile+2, tile+3.
+ */
+function drawSpringboard(s: GameState, oamSlot: number, tile: number, x: number, y: number): void {
+  // Column 0 (left)
+  s.oamY[oamSlot]      = y;
+  s.oamX[oamSlot]      = x;
+  s.oamTile[oamSlot]   = tile;
+  s.oamProp[oamSlot]   = OAMProp_Palette3;
+
+  s.oamY[oamSlot + 1]  = (y + 8) & 0xFF;
+  s.oamX[oamSlot + 1]  = x;
+  s.oamTile[oamSlot + 1] = tile + 1;
+  s.oamProp[oamSlot + 1] = OAMProp_Palette3;
+
+  // Column 1 (right)
+  s.oamY[oamSlot + 2]  = y;
+  s.oamX[oamSlot + 2]  = (x + 8) & 0xFF;
+  s.oamTile[oamSlot + 2] = tile + 2;
+  s.oamProp[oamSlot + 2] = OAMProp_Palette3;
+
+  s.oamY[oamSlot + 3]  = (y + 8) & 0xFF;
+  s.oamX[oamSlot + 3]  = (x + 8) & 0xFF;
+  s.oamTile[oamSlot + 3] = tile + 3;
+  s.oamProp[oamSlot + 3] = OAMProp_Palette3;
+}
+
+function hideSpringboard(s: GameState, oamSlot: number): void {
+  for (let j = 0; j < 4; j++) s.oamY[oamSlot + j] = 0xFF;
+}
+
+/**
  * RunSpringboards_E981: manage up to 3 springboards that DK tosses.
  * Each springboard falls from the top, bounces off platforms, and moves right.
+ *
+ * OAM layout: springboard i uses 4 entries starting at slot (i+3)*2+12.
+ * Since they're spaced only 2 entries apart, concurrent springboards overlap.
+ * This matches the NES behavior — typically only 1-2 are visible at once.
  */
 export function runSpringboards(s: GameState): void {
   if (s.phaseNo !== Phase_75M) return;
@@ -222,107 +258,79 @@ export function runSpringboards(s: GameState): void {
   for (let i = 0; i < 3; i++) {
     s.springboardCurrentIndex = i;
 
-    // OAM slot: springboard i uses OAM slot from entity system + 0x30 offset
-    // NES: (index via CODE_EFD7) + $30 → actual OAM byte offset
-    // For springboards, the NES uses OAM slots starting at a high offset.
-    // The entity drawing puts them at specific OAM positions.
-    // Simplified: springboard i uses OAM slots 48 + i*2 (each is 2 tiles)
-    const oamSlot = 48 + i * 2;
-
+    const oamSlot = (i + 3) * 2 + 12;
     const y = s.oamY[oamSlot];
     const x = s.oamX[oamSlot];
 
     if (y === 0xFF) {
-      // Offscreen — try to spawn
       trySpawnSpringboard(s, i, oamSlot);
       continue;
     }
 
-    // Check if springboard should start dropping
+    // Check if springboard should start bouncing (ADC #$B0 trigger)
     const spawnX = s.springboardSpawnedXPos[i];
     const triggerX = (spawnX + 0xB0) & 0xFF;
 
     if (x < triggerX || (triggerX < spawnX && x >= spawnX)) {
-      // Not far enough — springboard is still falling straight down
-      dropSpringboard(s, oamSlot);
-      if (s.oamY[oamSlot] >= 0xD8) {
-        // Reached bottom — remove
-        s.oamY[oamSlot] = 0xFF;
-        s.oamY[oamSlot + 1] = 0xFF;
+      // Still falling straight down
+      let newY = (y + 3) & 0xFF; // drop 3 pixels/frame
+      if (newY === 0x26) {
+        s.soundEffect = Sound_Effect_Fall;
+      }
+
+      // Animate tile at Y thresholds
+      let tile = Spring_GFXFrame_Pressed;
+      if (newY >= 0x50 && newY < 0x90) tile = Spring_GFXFrame_UnPressed;
+      else if (newY >= 0xC0 && newY < 0xD8) tile = Spring_GFXFrame_UnPressed;
+
+      if (newY >= 0xD8) {
+        // Reached bottom — remove and redraw as 16×16 at offscreen
+        hideSpringboard(s, oamSlot);
+      } else {
+        drawSpringboard(s, oamSlot, tile, x, newY);
       }
       continue;
     }
 
-    // Springboard has reached platform level — bounce logic
+    // Springboard is bouncing across the platform
+    let tile: number;
+    let newY = y;
+
     if (y < 0x26) {
-      // Still above platform — show unpressed frame, keep moving right
-      s.oamTile[oamSlot] = Spring_GFXFrame_UnPressed;
+      tile = Spring_GFXFrame_UnPressed;
     } else if (y >= 0x2E) {
       // Hit the platform — bounce!
       s.soundEffect = Sound_Effect_SpringBounce;
-      s.oamY[oamSlot] = 0x2E;
-      s.oamY[oamSlot + 1] = 0x2E;
+      newY = 0x2E;
+      tile = Spring_GFXFrame_Pressed;
 
-      // Reset gravity for bounce
-      const gravIdx = (i + 1) * 2;
-      if (gravIdx < s.entityGravityInitFlag.length) {
-        s.entityGravityInitFlag[gravIdx] = 0;
-      }
-      s.oamTile[oamSlot] = Spring_GFXFrame_Pressed;
+      // Reset gravity for bounce (NES: Springboard_GravityInitFlag,X*2)
+      s.entityGravityInitFlag[i + 1] = 0;
     } else {
-      s.oamTile[oamSlot] = Spring_GFXFrame_Pressed;
+      tile = Spring_GFXFrame_Pressed;
     }
 
-    // Move springboard right by 2 pixels per frame
-    s.oamX[oamSlot] = (x + 2) & 0xFF;
-    s.oamX[oamSlot + 1] = (x + 2 + 8) & 0xFF;
+    // Move right by 2 pixels per frame
+    const newX = (x + 2) & 0xFF;
 
     // Apply gravity for bounce arc (entity index i+1 to skip jumpman)
     const entIdx = i + 1;
-    if (entIdx < 3) {
-      const curY = s.oamY[oamSlot];
-      const newY = applyGravity(s, entIdx, curY);
-      s.oamY[oamSlot] = newY;
-      s.oamY[oamSlot + 1] = newY;
-    }
-  }
-}
+    newY = applyGravity(s, entIdx, newY);
 
-function dropSpringboard(s: GameState, oamSlot: number): void {
-  // Drop 3 pixels per frame (NES: INC × 3)
-  let y = s.oamY[oamSlot];
-  y = (y + 3) & 0xFF;
-  s.oamY[oamSlot] = y;
-  s.oamY[oamSlot + 1] = y;
-
-  // Animate between pressed/unpressed at certain Y thresholds
-  if (y >= 0x50 && y < 0x90) {
-    s.oamTile[oamSlot] = Spring_GFXFrame_UnPressed;
-  } else if (y >= 0x90 && y < 0xC0) {
-    s.oamTile[oamSlot] = Spring_GFXFrame_Pressed;
-  } else if (y >= 0xC0 && y < 0xD8) {
-    s.oamTile[oamSlot] = Spring_GFXFrame_UnPressed;
-  } else {
-    s.oamTile[oamSlot] = Spring_GFXFrame_Pressed;
+    drawSpringboard(s, oamSlot, tile, newX, newY);
   }
 }
 
 function trySpawnSpringboard(s: GameState, index: number, oamSlot: number): void {
   if (s.timerEntitySpawn !== 0) return;
 
-  // Randomized X position
   const rngIdx = s.rng[1] & 0x03;
   const baseX = SpringboardSpawnXPositions[rngIdx];
   const spawnX = (baseX + 0x10) & 0xFF;
 
   s.springboardSpawnedXPos[index] = spawnX;
-  s.oamX[oamSlot] = spawnX;
-  s.oamX[oamSlot + 1] = (spawnX + 8) & 0xFF;
-  s.oamY[oamSlot] = Spring_Spawn_YPos;
-  s.oamY[oamSlot + 1] = Spring_Spawn_YPos;
-  s.oamTile[oamSlot] = Spring_GFXFrame_Pressed;
+  drawSpringboard(s, oamSlot, Spring_GFXFrame_Pressed, spawnX, Spring_Spawn_YPos);
 
-  // Reset spawn timer based on difficulty
   const diff = getCurrentDifficulty(s);
   s.timerEntitySpawn = SpringboardSpawnTimers[diff];
 }

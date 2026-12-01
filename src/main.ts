@@ -10,7 +10,7 @@ import { createNametable, decodeVRAMLayout, nametableToTilemap } from './engine/
 import { Layout_Phase25M, Layout_Phase75M, Layout_Phase100M, Layout_HUD } from './data/layouts';
 import type { TileEntry } from './engine/tile-engine';
 import { drawEntity16x16, processEntityInit } from './engine/sprite-draw';
-import { getDKTilemap, DK_Frame_Stationary } from './game/dk';
+import { getDKTilemap, DK_Frame_Stationary, DK_Frame_Defeated1, DK_Frame_Defeated2 } from './game/dk';
 import { EntityInitByPhase } from './data/sprites';
 import {
   Input_Up, Input_Down, Input_Left, Input_Right,
@@ -21,9 +21,19 @@ import {
   Jumpman_State_Grounded,
   Jumpman_State_Jumping,
   OAMProp_Palette0,
+  OAMProp_Palette3,
   Jumpman_GFXFrame_Stand,
   Jumpman_OAM_Slot,
   DonkeyKong_OAM_Slot,
+  DonkeyKong_OAM_FirstTile,
+  DonkeyKong_OAM_XPos,
+  DonkeyKong_OAM_YPos,
+  Heart_OAM_Tile,
+  Heart_OAM_Slot,
+  Ending_Jumpman_XPos,
+  Ending_Jumpman_YPos,
+  Ending_Heart_XPos,
+  Ending_Heart_YPos,
 } from './data/constants';
 import {
   InitialBonusScore,
@@ -293,16 +303,29 @@ class Game {
 
   private handlePhaseComplete(): void {
     const s = this.gs;
+
+    if (s.phaseNo === Phase_100M && !s.kongDefeatedFlag) {
+      // 100M: start DK defeat sequence (CODE_CCF4)
+      s.kongDefeatedFlag = 1;
+      s.timerTransition = 0xA0; // NES starts at $A0
+      return;
+    }
+
+    if (s.phaseNo === Phase_100M && s.kongDefeatedFlag) {
+      this.handleDKDefeatSequence();
+      this.renderGameplay();
+      return;
+    }
+
+    // 25M/75M: simple bonus countdown
     s.timerTransition--;
 
-    // Award remaining bonus to score (counts down in steps of 100)
     if (s.timerTransition % 4 === 0 && s.scoreDisplayBonus[0] > 0) {
       s.scoreDisplayBonus[0]--;
       addScore(s, 100);
     }
 
     if (s.timerTransition <= 0) {
-      // Award any remaining bonus
       while (s.scoreDisplayBonus[0] > 0) {
         s.scoreDisplayBonus[0]--;
         addScore(s, 100);
@@ -321,12 +344,152 @@ class Game {
     this.renderGameplay();
   }
 
+  /**
+   * DK defeat sequence for 100M (CODE_CCF4 → CODE_CE24).
+   * Timer counts down from $A0. At specific values, different animations play:
+   *   $A0-$9C: remove HUD/platforms/ladders, init DK sprite
+   *   $9B-$90: animate BG DK (alternating frames)
+   *   $8F-$86: DK sprite falls from Y=$3E to Y=$A0
+   *   $85-$70: show defeated DK + Jumpman + Pauline + heart, animate
+   *   <$70: bonus countdown, then advance
+   */
+  private handleDKDefeatSequence(): void {
+    const s = this.gs;
+    const t = s.timerTransition;
+    s.timerTransition--;
+
+    if (t > 0x9B) {
+      // Phase 1: cleanup — set DK to falling animation frame
+      s.kongGFXFrameCode = DK_Frame_Defeated1;
+    } else if (t >= 0x90) {
+      // Phase 2: animate BG DK between two frames before falling
+      s.kongGFXFrameCode = (t & 1) ? DK_Frame_Defeated1 : DK_Frame_Defeated2;
+    } else if (t === 0x8F) {
+      // Phase 3 init: start sprite DK fall — place DK as sprites, remove from BG
+      this.dkFallY = DonkeyKong_OAM_YPos;
+      s.kongGFXFrameCode = DK_Frame_Defeated2; // keep last frame in BG
+    } else if (t >= 0x86) {
+      // Phase 3: DK sprite falling
+      this.dkFallY = Math.min(this.dkFallY + 2, 0xA0);
+      this.drawDKSpriteFall();
+    } else if (t === 0x85) {
+      // Phase 4 init: DK landed — show defeated BG DK at bottom, draw ending scene
+      this.drawEndingScene();
+    } else if (t >= 0x70) {
+      // Phase 4: animate defeated DK + heart visible
+      s.kongGFXFrameCode = (t & 1) ? DK_Frame_Defeated1 : DK_Frame_Defeated2;
+      this.updateEndingDK();
+    } else if (t > 0) {
+      // Phase 5: bonus countdown
+      if (t % 4 === 0 && s.scoreDisplayBonus[0] > 0) {
+        s.scoreDisplayBonus[0]--;
+        addScore(s, 100);
+      }
+    } else {
+      // Done — advance to 25M
+      while (s.scoreDisplayBonus[0] > 0) {
+        s.scoreDisplayBonus[0]--;
+        addScore(s, 100);
+      }
+      s.phaseNo = Phase_25M;
+      s.loopCount++;
+      this.initPhase();
+    }
+  }
+
+  private dkFallY = 0;
+
+  /** Draw DK as sprites during the fall sequence */
+  private drawDKSpriteFall(): void {
+    const s = this.gs;
+    const baseSlot = DonkeyKong_OAM_Slot;
+    const baseX = DonkeyKong_OAM_XPos;
+    const baseY = this.dkFallY;
+    let tile = DonkeyKong_OAM_FirstTile;
+
+    // DK is 6 columns × 4 rows of 8×8 tiles
+    for (let col = 0; col < 6; col++) {
+      for (let row = 0; row < 4; row++) {
+        const idx = baseSlot + col * 4 + row;
+        if (idx < 64) {
+          s.oamX[idx] = (baseX + col * 8) & 0xFF;
+          s.oamY[idx] = (baseY + row * 8) & 0xFF;
+          s.oamTile[idx] = tile;
+          s.oamProp[idx] = OAMProp_Palette3;
+        }
+        tile++;
+      }
+    }
+  }
+
+  /** Set up the ending scene: Jumpman + Pauline reunited, heart floating */
+  private drawEndingScene(): void {
+    const s = this.gs;
+    // Hide DK sprites
+    for (let i = DonkeyKong_OAM_Slot; i < DonkeyKong_OAM_Slot + 24; i++) {
+      if (i < 64) s.oamY[i] = 0xFF;
+    }
+
+    // Move defeated DK BG to lower position
+    this.updateEndingDK();
+
+    // Draw Jumpman at ending position
+    drawEntity16x16(s, Jumpman_OAM_Slot, Jumpman_GFXFrame_Stand,
+      Ending_Jumpman_XPos, Ending_Jumpman_YPos, false);
+
+    // Draw heart
+    drawEntity16x16(s, Heart_OAM_Slot, Heart_OAM_Tile,
+      Ending_Heart_XPos, Ending_Heart_YPos, false);
+  }
+
+  /** Update the defeated DK BG tiles at bottom of screen */
+  private updateEndingDK(): void {
+    if (!this.bgTilemap) return;
+    const frame = this.gs.kongGFXFrameCode;
+    const tilemap = getDKTilemap(frame);
+    // Defeated DK rendered at bottom: NES VRAM $228D → row 20, col 13
+    const DK_ROW = 20;
+    const DK_COL = 13;
+    for (let strip = 0; strip < 6; strip++) {
+      for (let row = 0; row < 4; row++) {
+        const tileIdx = tilemap[1 + strip * 4 + row];
+        const bgRow = this.bgTilemap[DK_ROW + row];
+        if (bgRow?.[DK_COL + strip]) {
+          bgRow[DK_COL + strip] = { tile: tileIdx, palette: 1 };
+        }
+      }
+    }
+  }
+
+  // 100M bolt nametable positions, indexed by BoltYPositions/BoltXPositions order:
+  //   bolt 0: Y=$A9,X=$3B → VRAM $22E8 → (23,8)   bolt 1: Y=$A9,X=$B3 → VRAM $22F7 → (23,23)
+  //   bolt 2: Y=$81,X=$3B → VRAM $2248 → (18,8)   bolt 3: Y=$81,X=$B3 → VRAM $2257 → (18,23)
+  //   bolt 4: Y=$59,X=$3B → VRAM $21A8 → (13,8)   bolt 5: Y=$59,X=$B3 → VRAM $21B7 → (13,23)
+  //   bolt 6: Y=$31,X=$38 → VRAM $2108 → (8,8)    bolt 7: Y=$31,X=$B3 → VRAM $2117 → (8,23)
+  private static readonly BOLT_NT_POS: [number, number][] = [
+    [23, 8], [23, 23], [18, 8], [18, 23],
+    [13, 8], [13, 23], [8, 8], [8, 23],
+  ];
+
+  private updateBoltTiles(): void {
+    if (!this.bgTilemap || this.gs.phaseNo !== Phase_100M) return;
+    for (let i = 0; i < 8; i++) {
+      if (this.gs.boltRemovedFlag[i]) {
+        const [row, col] = Game.BOLT_NT_POS[i];
+        if (this.bgTilemap[row]?.[col]) {
+          this.bgTilemap[row][col] = { tile: 0x24, palette: 0 }; // Tile_Empty
+        }
+      }
+    }
+  }
+
   private renderGameplay(): void {
     const r = this.renderer;
     r.clear();
 
     if (this.bgTilemap) {
       this.updateDKTiles();
+      this.updateBoltTiles();
       this.updateHUD();
       r.drawTilemap(this.bgTilemap, 0, 0);
     }

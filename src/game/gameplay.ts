@@ -97,18 +97,22 @@ function handlePause(s: GameState): void {
   }
 }
 
-// ProcessScoreSprites: update/erase score popup sprites based on timerScore
+// ProcessScoreSprites: float score popups upward and erase when timer expires
 function processScoreSprites(s: GameState): void {
   for (let i = 0; i < 2; i++) {
+    const slot = 48 + i * 2;
+    if (s.oamY[slot] === 0xFF) continue; // not active
+
     if (s.timerScore[i] > 0) {
-      // Score sprite visible
-    } else {
-      // Hide score sprites when timer expires
-      const slot = 48 + i * 2;
-      if (slot < 64) {
-        s.oamY[slot] = 0xFF;
-        s.oamY[slot + 1] = 0xFF;
+      // Float upward by 1 pixel per frame
+      if (s.oamY[slot] > 0) {
+        s.oamY[slot] = (s.oamY[slot] - 1) & 0xFF;
+        s.oamY[slot + 1] = (s.oamY[slot + 1] - 1) & 0xFF;
       }
+    } else {
+      // Timer expired — hide
+      s.oamY[slot] = 0xFF;
+      s.oamY[slot + 1] = 0xFF;
     }
   }
 }
