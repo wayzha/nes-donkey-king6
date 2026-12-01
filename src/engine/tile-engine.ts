@@ -172,7 +172,8 @@ export function renderTilemap(
       const palette = BG_PALETTES[entry.palette];
       const x = offsetX + (c - startCol) * 8;
       const y = offsetY + (r - startRow) * 8;
-      renderTile(imageData, entry.tile, palette, x, y, !!entry.flipH, !!entry.flipV);
+      // BG uses pattern table 1 (NES PPUCTRL bit 4 set): tile indices offset by 256
+      renderTile(imageData, entry.tile + 256, palette, x, y, !!entry.flipH, !!entry.flipV);
     }
   }
 }

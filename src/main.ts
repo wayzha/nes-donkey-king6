@@ -264,13 +264,60 @@ class Game {
     r.clear();
 
     if (this.bgTilemap) {
-      // Update DK tiles in background tilemap
       this.updateDKTiles();
+      this.updateHUD();
       r.drawTilemap(this.bgTilemap, 0, 0);
     }
 
     r.renderOam(this.gs);
     r.flush();
+  }
+
+  /** Update score, bonus, and lives in the background tilemap.
+   *  NES VRAM positions from ScoreVRAMUpdData_C000:
+   *    P1 score: row 1, cols 1-6 ($2021)
+   *    TOP score: row 1, cols 10-15 ($202A)
+   *    Bonus: row 3, cols 25-26 ($2079)
+   *    Lives: row 3, col 3 ($2063) */
+  private updateHUD(): void {
+    const tm = this.bgTilemap;
+    if (!tm) return;
+    const s = this.gs;
+
+    // Write BCD score digits (6 digits, row 1, cols 1-6)
+    this.writeBCDToTilemap(tm, 1, 1, s.scoreDisplayPlayer1, 3);
+
+    // TOP score (row 1, cols 10-15)
+    this.writeBCDToTilemap(tm, 1, 10, s.scoreDisplayTop, 3);
+
+    // Bonus counter (row 3, cols 23-26 — 2 BCD digits from bonus[0] + "00")
+    if (tm[3]) {
+      const b0 = s.scoreDisplayBonus[0];
+      tm[3][23] = { ...tm[3][23], tile: (b0 >> 4) & 0x0F };
+      tm[3][24] = { ...tm[3][24], tile: b0 & 0x0F };
+      tm[3][25] = { ...tm[3][25], tile: 0 };
+      tm[3][26] = { ...tm[3][26], tile: 0 };
+    }
+
+    // Lives counter (row 3, col 3 — single digit = Jumpman_Lives)
+    if (tm[3]) {
+      tm[3][3] = { ...tm[3][3], tile: Math.min(s.jumpmanLives, 9) };
+    }
+  }
+
+  /** Write 3 BCD bytes (6 digits) to tilemap at given row/col. */
+  private writeBCDToTilemap(
+    tm: TileEntry[][], row: number, startCol: number,
+    bcd: number[], numBytes: number
+  ): void {
+    const tmRow = tm[row];
+    if (!tmRow) return;
+    for (let b = 0; b < numBytes; b++) {
+      const val = bcd[b] || 0;
+      const col = startCol + b * 2;
+      if (tmRow[col]) tmRow[col] = { ...tmRow[col], tile: (val >> 4) & 0x0F };
+      if (tmRow[col + 1]) tmRow[col + 1] = { ...tmRow[col + 1], tile: val & 0x0F };
+    }
   }
 
   /** Write DK's current animation frame tiles into the background tilemap.

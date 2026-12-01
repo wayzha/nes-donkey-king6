@@ -60,7 +60,8 @@ export class Renderer {
   }
 
   drawBgTile(tileIndex: number, paletteIndex: number, x: number, y: number, flipH = false, flipV = false): void {
-    renderTile(this.imageData, tileIndex, BG_PALETTES[paletteIndex], x, y, flipH, flipV, false);
+    // BG uses pattern table 1 (NES PPUCTRL bit 4 set)
+    renderTile(this.imageData, tileIndex + 256, BG_PALETTES[paletteIndex], x, y, flipH, flipV, false);
   }
 
   drawSprite(frame: SpriteFrame, x: number, y: number, flipH = false): void {
