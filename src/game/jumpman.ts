@@ -286,6 +286,7 @@ function checkPlatform25M_D91A(s: GameState, jX: number, jY: number): number {
     if (terminator === 0xFE) break;
     i += 6;
   }
+
   s.jumpmanOnPlatformFlag = 0;
   return 0;
 }
@@ -408,10 +409,10 @@ function checkLedgeEnd_D36A(s: GameState): number {
   const jX = s.getJumpmanX();
   const jY = s.getJumpmanY();
   const hb = Jumpman_PlatformHitbox; // [leftOff, topOff, rightOff, bottomOff]
-  const bLeft   = (jX + hb[0]) & 0xFF;
-  const bTop    = jY & 0xFF;
-  const bRight  = (jX + hb[2]) & 0xFF;
-  const bBottom = (jY + hb[1]) & 0xFF;
+  const aLeft   = (jX + hb[0]) & 0xFF;
+  const aTop    = (jY + hb[1]) & 0xFF;
+  const aRight  = (jX + hb[2]) & 0xFF;
+  const aBottom = (jY + hb[3]) & 0xFF;
 
   // Phase25M_GapPositions: X, Y, offset triples terminated by 0xFE
   // Gap hitbox is a small box at platform edges; walking into it means falling off
@@ -425,7 +426,7 @@ function checkLedgeEnd_D36A(s: GameState): number {
   ];
   const gapHit = [0x00, 0x00, 0x10, 0x03];
 
-  const res = hitboxLoopCheck(gapPos, gapHit, bLeft, bTop, bRight, bBottom);
+  const res = hitboxLoopCheck(gapPos, gapHit, aLeft, aTop, aRight, aBottom);
   return res.hit ? 1 : 0;
 }
 
@@ -778,11 +779,11 @@ export function HandleJumpman_State_Climbing_D37E(s: GameState): void {
 
 /** Climbing upward logic (CODE_D38E). */
 function climbUp(s: GameState): void {
-  // If on a platform ledge, run the climb-onto-platform animation
+  // If on a platform ledge (CODE_D38E: OnPlatformFlag != 0 path)
+  // ASM does DEC TEMP_EntityYPosition but CODE_D50A immediately overwrites
+  // TEMP via JumpmanPosToScratch_EAE1, so the DEC is a no-op.
   if (s.jumpmanOnPlatformFlag !== 0) {
-    // Move temp Y up one pixel and check
-    const tempY = (s.getJumpmanY() - 1 + 256) & 0xFF;
-    const topCheck = checkLadderTopOrBroken_internal(s, tempY);
+    const topCheck = checkLadderTopOrBroken_D50A(s);
     if (topCheck !== 0) {
       checkClimbingEndCondition(s);
       return;
@@ -817,9 +818,11 @@ function climbUp(s: GameState): void {
 
 /** Climbing downward logic (CODE_D432). */
 function climbDown(s: GameState): void {
+  // CODE_D432: OnPlatformFlag != 0 path for climb down
+  // ASM does INC TEMP_EntityYPosition but CODE_D50A immediately overwrites
+  // TEMP via JumpmanPosToScratch_EAE1, making the INC pointless (noted by disasm author).
   if (s.jumpmanOnPlatformFlag !== 0) {
-    const tempY = (s.getJumpmanY() + 1) & 0xFF;
-    const topCheck = checkLadderTopOrBroken_internal(s, tempY);
+    const topCheck = checkLadderTopOrBroken_D50A(s);
     if (topCheck !== 1) {
       checkClimbingEndCondition(s);
       return;
@@ -851,14 +854,6 @@ function climbDown(s: GameState): void {
 
 /** Check the ladder-top-or-broken result with a custom Y (used for the
  *  platform-entry movement lookahead). */
-function checkLadderTopOrBroken_internal(s: GameState, tempY: number): number {
-  const savedY = s.getJumpmanY();
-  s.setJumpmanY(tempY);
-  const result = checkLadderTopOrBroken_D50A(s);
-  s.setJumpmanY(savedY);
-  return result;
-}
-
 /** Advance the climbing-on-platform animation counter and pick the OAM tile. */
 function advanceClimbOntoPlatAnim(s: GameState, up: boolean): void {
   if (up) {
