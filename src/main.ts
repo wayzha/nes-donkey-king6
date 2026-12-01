@@ -402,8 +402,23 @@ class Game {
   }
 
   run(): void {
-    const loop = () => {
-      this.update();
+    const FRAME_MS = 1000 / 60.0988; // NTSC NES: 60.0988 Hz
+    let lastTime = 0;
+    let accumulator = 0;
+
+    const loop = (now: number) => {
+      if (lastTime === 0) lastTime = now;
+      accumulator += now - lastTime;
+      lastTime = now;
+
+      // Run at most 3 frames per rAF to avoid spiral-of-death
+      let frames = 0;
+      while (accumulator >= FRAME_MS && frames < 3) {
+        this.update();
+        accumulator -= FRAME_MS;
+        frames++;
+      }
+      // If we ran 0 frames this rAF, don't skip — just wait
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

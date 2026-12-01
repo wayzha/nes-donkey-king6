@@ -313,6 +313,6 @@ export const VRAMWriteCommand_Stop = 0x00;
 export const MAX_BARRELS = 10;    // Barrel_State array $5E-$67
 export const MAX_FLAME_ENEMIES = 4;
 export const MAX_PLATFORMS = 7;   // Platform indices 1-7
-export const MAX_BOLTS = 7;      // Bolt_RemovedFlag has 7 bytes
+export const MAX_BOLTS = 8;      // 8 bolts in 100M (DATA_C5B9/C5CD)
 export const MAX_SPRINGBOARDS = 3;
 export const MAX_MOVING_PLATFORMS = 6;

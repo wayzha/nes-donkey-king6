@@ -4,11 +4,14 @@ import { handleJumpmanState } from './jumpman';
 import { handleBarrels } from './barrels';
 import { handleDonkeyKong, handlePauline } from './dk';
 import { handleFlameSpawning, runOilBarrelFlame } from './flame-enemies';
+import { runMovingPlatforms, runSpringboards } from './platforms';
 import {
   Phase_25M, Phase_75M, Phase_100M,
   Jumpman_State_Dead, Jumpman_State_Hammer, Jumpman_State_Jumping,
+  Jumpman_State_Falling,
   Input_Start,
   MAX_BARRELS, MAX_FLAME_ENEMIES,
+  Sound_Fanfare_Score,
 } from '../data/constants';
 import {
   PhaseCompletePlatformIndex,
@@ -18,6 +21,8 @@ import {
   DKHitbox,
   LiftEndHitbox,
   MiscHitboxPositions,
+  BoltXPositions,
+  BoltYPositions,
 } from '../data/level-tables';
 
 // CODE_CE7C: main gameplay frame handler
@@ -53,13 +58,25 @@ export function runGameplay(s: GameState): void {
   // CODE_E1E5: flame enemy spawning (all phases, before phase-specific handlers)
   handleFlameSpawning(s);
 
-  handleBarrels(s);
-
-  // RunOilBarrelFlame_E19A: oil drum flame init + animation (25M only, after barrels)
-  runOilBarrelFlame(s);
-
+  // CODE_EE79: check collectible items and bolts (all phases)
   if (!dead) {
-    handleEntityCollisions(s);
+    checkBolts100M(s);
+  }
+
+  // Phase-specific hazard dispatch (NES: CODE_CF01 / CODE_CF0D branch)
+  if (s.phaseNo === Phase_75M) {
+    // CODE_CF01: 75M — lifts + springboards + collisions
+    runMovingPlatforms(s);
+    runSpringboards(s);
+    if (!dead) handleEntityCollisions(s);
+  } else if (s.phaseNo === Phase_100M) {
+    // CODE_CF0D: 100M — collisions only (no barrels, no lifts)
+    if (!dead) handleEntityCollisions(s);
+  } else {
+    // 25M default: barrels + oil flame + collisions
+    handleBarrels(s);
+    runOilBarrelFlame(s);
+    if (!dead) handleEntityCollisions(s);
   }
 
   updateTimers(s);
@@ -96,13 +113,55 @@ function processScoreSprites(s: GameState): void {
   }
 }
 
+// CODE_EE80: bolt check routine for 100M phase.
+// Iterates through 8 bolt positions; if Jumpman's X matches and Y is within
+// range (standing on the bolt's platform), either removes the bolt (awards
+// 100 points) or makes Jumpman fall through the gap if already removed.
+function checkBolts100M(s: GameState): void {
+  if (s.phaseNo !== Phase_100M) return;
+  if (!s.jumpmanActingFlag) return;
+
+  const jx = s.getJumpmanX();
+  const jy = s.getJumpmanY();
+
+  for (let i = 0; i < 8; i++) {
+    const bx = BoltXPositions[i];
+    const by = BoltYPositions[i];
+
+    // X must match exactly (NES: CMP + BNE CODE_EEE7)
+    if (bx !== jx) continue;
+
+    // Y check: by >= jy AND (by - 0x11) < jy
+    if (by < jy) continue;
+    if ((by - 0x11) >= jy) continue;
+
+    if (s.boltRemovedFlag[i] !== 0) {
+      // Bolt already removed — Jumpman falls through unless jumping
+      if (s.jumpmanState === Jumpman_State_Jumping) return;
+      s.jumpmanState = Jumpman_State_Falling;
+      return;
+    }
+
+    // Can't remove bolt while falling or dead
+    if (s.jumpmanState === Jumpman_State_Falling) return;
+    if (s.jumpmanState === Jumpman_State_Dead) return;
+
+    // Remove the bolt
+    s.boltRemovedFlag[i] = 1;
+    s.removedBoltCount++;
+    addScore(s, 100);
+    s.soundFanfare = Sound_Fanfare_Score;
+    return;
+  }
+}
+
 // CODE_D04C: check if Jumpman reached the goal platform (or all bolts removed in 100M)
 function checkPhaseComplete(s: GameState): void {
   if (s.phaseCompleteFlag) return;
 
   if (s.phaseNo === Phase_100M) {
     // 100M: check if all bolts removed
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       if (s.boltRemovedFlag[i] === 0) return;
     }
     s.phaseCompleteFlag = 1;
