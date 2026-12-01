@@ -117,6 +117,9 @@ class Game {
     s.flameState = 0;
     s.jumpmanHeldHammerIndex = 0;
     s.hammerDestroyingEnemy = 0;
+    s.hammerCanGrabFlag[0] = 1;
+    s.hammerCanGrabFlag[1] = 1;
+    s.hammerJumpmanFrame = 1;
     s.kongDefeatedFlag = 0;
     s.removedBoltCount = 0;
     s.boltRemovedFlag.fill(0);
