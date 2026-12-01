@@ -127,7 +127,7 @@ function handleEntityCollisions(s: GameState): void {
         const xDist = Math.abs(jx - bx);
         const yDist = jy - by; // negative means jumpman is above
         if (xDist < 16 && yDist < -8 && yDist > -24) {
-          addScore(s, 0); // 100 points for jumping over
+          addScore(s, 100);
           continue;
         }
       }
@@ -138,7 +138,7 @@ function handleEntityCollisions(s: GameState): void {
         if (Math.abs(jx - bx) < 16 && Math.abs(jy - by) < 16) {
           s.barrelState[i] = 0;
           s.oamY[12 + i * 4] = 0xFF;
-          addScore(s, 2); // 500 points
+          addScore(s, 300);
         }
       } else {
         if (boxOverlap(jx + 5, jy + 1, 12, 9, bx + 5, by + 5, 10, 10)) {
@@ -159,7 +159,7 @@ function handleEntityCollisions(s: GameState): void {
       if (Math.abs(jx - fx) < 16 && Math.abs(jy - fy) < 16) {
         s.flameEnemyState[i] = 0;
         s.oamY[4 + i * 4] = 0xFF;
-        addScore(s, 2); // 500 points
+        addScore(s, 300);
       }
     } else {
       if (boxOverlap(jx + 5, jy + 1, 12, 9, fx + 4, fy + 4, 12, 13)) {

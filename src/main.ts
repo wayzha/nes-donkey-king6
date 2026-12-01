@@ -5,7 +5,7 @@ import { ScreenState } from './engine/constants';
 import { TitleScreen } from './screens/title';
 import { GameState } from './game/state';
 import { runGameplay } from './game/gameplay';
-import { initBonusScore } from './game/scoring';
+import { initBonusScore, addScore } from './game/scoring';
 import { createNametable, decodeVRAMLayout, nametableToTilemap } from './engine/nametable';
 import { Layout_Phase25M, Layout_Phase75M, Layout_Phase100M, Layout_HUD } from './data/layouts';
 import type { TileEntry } from './engine/tile-engine';
@@ -218,6 +218,9 @@ class Game {
     if (s.pauseFlag) return;
     if (!s.gameControlFlag) return;
     if (s.phaseCompleteFlag) {
+      if (s.timerTransition === 0) {
+        s.timerTransition = s.timerPhaseEnd || 0x60;
+      }
       this.handlePhaseComplete();
       return;
     }
@@ -263,7 +266,20 @@ class Game {
   private handlePhaseComplete(): void {
     const s = this.gs;
     s.timerTransition--;
+
+    // Award remaining bonus to score (counts down in steps of 100)
+    if (s.timerTransition % 4 === 0 && s.scoreDisplayBonus[0] > 0) {
+      s.scoreDisplayBonus[0]--;
+      addScore(s, 100);
+    }
+
     if (s.timerTransition <= 0) {
+      // Award any remaining bonus
+      while (s.scoreDisplayBonus[0] > 0) {
+        s.scoreDisplayBonus[0]--;
+        addScore(s, 100);
+      }
+
       switch (s.phaseNo) {
         case Phase_25M: s.phaseNo = Phase_75M; break;
         case Phase_75M: s.phaseNo = Phase_100M; break;
@@ -274,6 +290,7 @@ class Game {
       }
       this.initPhase();
     }
+    this.renderGameplay();
   }
 
   private renderGameplay(): void {
