@@ -98,20 +98,20 @@ export function renderLevel(renderer: Renderer, level: LevelData): void {
       const y = Math.floor(getPlatformYAtX(p, x));
       renderer.fillRect(x, y, 1, 4, COLORS.GIRDER);
       if (x % 8 < 4) {
-        renderer.fillRect(x, y, 1, 2, COLORS.RED);
-        renderer.fillRect(x, y + 2, 1, 2, COLORS.YELLOW);
+        renderer.fillRect(x, y, 1, 2, COLORS.GIRDER);
+        renderer.fillRect(x, y + 2, 1, 2, COLORS.GIRDER_DARK);
       } else {
-        renderer.fillRect(x, y, 1, 2, COLORS.YELLOW);
-        renderer.fillRect(x, y + 2, 1, 2, COLORS.RED);
+        renderer.fillRect(x, y, 1, 2, COLORS.GIRDER_DARK);
+        renderer.fillRect(x, y + 2, 1, 2, COLORS.GIRDER);
       }
     }
   }
 
   for (const l of level.ladders) {
-    renderer.fillRect(l.x, l.y, 2, l.height, COLORS.BLUE);
-    renderer.fillRect(l.x + 6, l.y, 2, l.height, COLORS.BLUE);
+    renderer.fillRect(l.x, l.y, 2, l.height, COLORS.LADDER);
+    renderer.fillRect(l.x + 6, l.y, 2, l.height, COLORS.LADDER);
     for (let ry = 0; ry < l.height; ry += 4) {
-      renderer.fillRect(l.x, l.y + ry, 8, 1, COLORS.BLUE);
+      renderer.fillRect(l.x, l.y + ry, 8, 1, COLORS.LADDER);
     }
   }
 }

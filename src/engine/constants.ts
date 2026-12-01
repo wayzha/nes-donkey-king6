@@ -10,9 +10,15 @@ export const COLORS = {
   WHITE: '#ffffff',
   PURPLE: '#ad7bff',
   ORANGE: '#ff8800',
-  GIRDER: '#ff4a52',
-  LADDER: '#6ba5ff',
+  GIRDER: '#6b42ff',
+  GIRDER_DARK: '#2121d6',
+  LADDER: '#ffef10',
   SKIN: '#ffb68f',
+  DK_BODY: '#2121d6',
+  DK_MEDIUM: '#105ae7',
+  DK_LIGHT: '#b5deff',
+  MARIO_RED: '#ff4a52',
+  MARIO_DARK_RED: '#de2152',
 } as const;
 
 export const KEYS = {

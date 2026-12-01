@@ -2,13 +2,13 @@ const _ = 0, R = 1, B = 2, S = 3, W = 4, O = 5, Y = 6, Br = 7;
 
 const MARIO_PALETTE: [number, number, number][] = [
   [0, 0, 0],       // 0: transparent
-  [255, 0, 0],     // 1: red (hat/shirt)
-  [0, 0, 255],     // 2: blue (overalls)
-  [255, 180, 128], // 3: skin
-  [139, 90, 43],   // 4: brown (hair/shoes)
+  [255, 74, 82],   // 1: red (hat/shirt) #ff4a52
+  [107, 66, 255],  // 2: blue (overalls) #6b42ff
+  [181, 222, 255], // 3: skin #b5deff
+  [222, 33, 82],   // 4: dark red (hair/shoes) #de2152
   [255, 165, 0],   // 5: orange
-  [255, 255, 0],   // 6: yellow
-  [101, 67, 33],   // 7: dark brown
+  [255, 239, 16],  // 6: yellow #ffef10
+  [107, 66, 255],  // 7: dark blue #6b42ff
 ];
 
 export const MARIO_STAND_RIGHT = [
@@ -129,11 +129,11 @@ export { MARIO_PALETTE };
 
 const DK_PALETTE: [number, number, number][] = [
   [0, 0, 0],       // 0: transparent
-  [139, 69, 19],   // 1: brown (fur)
-  [205, 133, 63],  // 2: light brown
-  [255, 180, 128], // 3: skin (face/chest)
+  [33, 33, 214],   // 1: dark blue (body) #2121d6
+  [16, 90, 231],   // 2: medium blue #105ae7
+  [181, 222, 255], // 3: light blue (face/chest) #b5deff
   [255, 255, 255], // 4: white (eyes)
-  [0, 0, 0],       // 5: black (pupils, actual opaque black)
+  [0, 0, 0],       // 5: black (pupils)
 ];
 
 export const DK_SPRITE = [
@@ -163,9 +163,9 @@ export { DK_PALETTE };
 
 const BARREL_PALETTE: [number, number, number][] = [
   [0, 0, 0],
-  [139, 69, 19],   // brown
-  [205, 133, 63],  // light brown
-  [255, 165, 0],   // orange band
+  [107, 66, 255],  // 1: purple-blue #6b42ff
+  [33, 33, 214],   // 2: dark blue #2121d6
+  [255, 239, 16],  // 3: yellow band #ffef10
 ];
 
 export const BARREL_SPRITE = [
