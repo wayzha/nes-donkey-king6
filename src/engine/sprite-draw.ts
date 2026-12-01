@@ -178,3 +178,48 @@ export function drawEntitySprite(
     spriteDrawNoFlip(s, oamSlot, tileBase, x, y, rows, cols);
   }
 }
+
+/**
+ * Process entity init entries from EntityInitByPhase.
+ * Mirrors InitEntities_CCC1 → SpriteDrawingEngine_F096.
+ *
+ * Each entry has:
+ *   x, y, tile (also used as OAM prop in init mode), rowsCols, oamSlot (byte offset), drawMode
+ *
+ * drawMode values:
+ *   0x04 = init (hide sprites, set OAM prop) — CODE_F10A
+ *   0x00 = draw no flip
+ *   0x01 = draw X-flip
+ *   other = erase (move offscreen)
+ */
+export function processEntityInit(
+  s: GameState,
+  entries: { x: number; y: number; tile: number; rowsCols: number; oamSlot: number; drawMode: number }[]
+): void {
+  for (const e of entries) {
+    const slotIndex = e.oamSlot >> 2; // byte offset → slot index
+
+    if (e.drawMode === 0x04) {
+      // Init mode: GFXSize = raw tile count, tile byte = OAM prop
+      const count = e.rowsCols;
+      const prop = e.tile;
+      for (let i = 0; i < count; i++) {
+        s.oamY[slotIndex + i] = 0xFF;
+        s.oamProp[slotIndex + i] = prop;
+      }
+    } else {
+      const cols = e.rowsCols & 0x0F;
+      const rows = (e.rowsCols >> 4) & 0x0F;
+
+      if (e.drawMode === 0x00) {
+        spriteDrawNoFlip(s, slotIndex, e.tile, e.x, e.y, rows, cols);
+      } else if (e.drawMode === 0x01) {
+        spriteDrawXFlip(s, slotIndex, e.tile, e.x, e.y, rows, cols);
+      } else {
+        // Erase
+        const total = rows * cols;
+        spriteErase(s, slotIndex, total);
+      }
+    }
+  }
+}

@@ -9,8 +9,9 @@ import { initBonusScore } from './game/scoring';
 import { createNametable, decodeVRAMLayout, nametableToTilemap } from './engine/nametable';
 import { Layout_Phase25M, Layout_Phase75M, Layout_Phase100M, Layout_HUD } from './data/layouts';
 import type { TileEntry } from './engine/tile-engine';
-import { drawEntity16x16 } from './engine/sprite-draw';
+import { drawEntity16x16, processEntityInit } from './engine/sprite-draw';
 import { getDKTilemap, DK_Frame_Stationary } from './game/dk';
+import { EntityInitByPhase } from './data/sprites';
 import {
   Input_Up, Input_Down, Input_Left, Input_Right,
   Input_A, Input_Start,
@@ -137,6 +138,12 @@ class Game {
     s.oamTile.fill(0);
     s.oamProp.fill(0);
     s.oamX.fill(0);
+
+    // Process entity init data (Pauline, hammers, barrels, flame, jumpman)
+    const phaseIdx = s.phaseNo - 1;
+    if (phaseIdx >= 0 && phaseIdx < EntityInitByPhase.length) {
+      processEntityInit(s, EntityInitByPhase[phaseIdx]);
+    }
 
     switch (s.phaseNo) {
       case Phase_25M:
