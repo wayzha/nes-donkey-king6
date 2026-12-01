@@ -21,7 +21,7 @@ import {
   LevelData, LEVEL_1_DATA, getPlatformYAtX,
   isOnPlatform, isOnLadder, renderLevel,
 } from '../levels/level-data';
-import { LEVEL_2_DATA, renderConveyors, getConveyorAt, Conveyor } from '../levels/level2-conveyors';
+import { LEVEL_2_DATA, renderConveyors, getConveyorAt, spawnCementPie, updateCementPie, renderCementPie, Conveyor, CementPie } from '../levels/level2-conveyors';
 import { LEVEL_3_DATA, updateElevators, renderElevators, isOnElevator, Elevator } from '../levels/level3-elevators';
 import { LEVEL_4_DATA, renderRivets, checkRivetRemoval, allRivetsRemoved, Rivet } from '../levels/level4-rivets';
 
@@ -51,6 +51,7 @@ interface Barrel {
   onGround: boolean;
   width: number;
   height: number;
+  scored: boolean;
 }
 
 interface Fireball {
@@ -76,6 +77,7 @@ export class GameLevel {
   private mario: Mario;
   private barrels: Barrel[] = [];
   private fireballs: Fireball[] = [];
+  private cementPies: CementPie[] = [];
   private hammers: HammerPickup[] = [];
   private level: LevelData;
   private score = 0;
@@ -85,17 +87,36 @@ export class GameLevel {
   private levelComplete = false;
   private deathTimer = 0;
   private currentLevel: number;
-  private difficulty = 1;
+  private dkAnimTimer = 0;
+  private dkThrowFrame = 0;
 
   constructor(startLevel = 1, score = 0, lives = 3) {
     this.currentLevel = startLevel;
     this.score = score;
     this.lives = lives;
-    this.level = LEVEL_DATA_LIST[(startLevel - 1) % 4];
+    this.level = this.cloneLevelData(LEVEL_DATA_LIST[(startLevel - 1) % 4]);
     this.mario = this.createMario();
     this.hammers = this.level.hammerPositions.map(h => ({
       x: h.x, y: h.y, collected: false,
     }));
+  }
+
+  private cloneLevelData(src: LevelData): LevelData {
+    const clone = { ...src,
+      platforms: src.platforms.map(p => ({ ...p })),
+      ladders: src.ladders.map(l => ({ ...l })),
+      hammerPositions: src.hammerPositions.map(h => ({ ...h })),
+    };
+    if ('rivets' in src) {
+      (clone as any).rivets = (src as any).rivets.map((r: Rivet) => ({ ...r }));
+    }
+    if ('conveyors' in src) {
+      (clone as any).conveyors = (src as any).conveyors.map((c: any) => ({ ...c }));
+    }
+    if ('elevators' in src) {
+      (clone as any).elevators = (src as any).elevators.map((e: any) => ({ ...e }));
+    }
+    return clone;
   }
 
   private createMario(): Mario {
@@ -132,8 +153,10 @@ export class GameLevel {
     this.mario = this.createMario();
     this.barrels = [];
     this.fireballs = [];
+    this.cementPies = [];
     this.barrelSpawnTimer = 0;
     this.levelComplete = false;
+    this.level = this.cloneLevelData(LEVEL_DATA_LIST[(this.currentLevel - 1) % 4]);
     this.hammers = this.level.hammerPositions.map(h => ({
       x: h.x, y: h.y, collected: false,
     }));
@@ -174,6 +197,7 @@ export class GameLevel {
     this.updateMario(input, sound);
     this.updateBarrels(sound);
     this.updateFireballs();
+    this.updateCementPies();
     this.spawnBarrels();
     this.checkCollisions(sound);
     this.checkHammerPickup(sound);
@@ -199,16 +223,18 @@ export class GameLevel {
         m.climbFrame = m.climbFrame === 0 ? 1 : 0;
       }
 
-      const ladder = isOnLadder(this.level.ladders, m.x, m.y, m.width);
+      const feetY = m.y + m.height;
+      const ladder = isOnLadder(this.level.ladders, m.x, feetY - m.height / 2, m.width);
       if (!ladder) {
         m.climbing = false;
-        m.onGround = false;
-      }
-
-      if (input.jump) {
-        m.climbing = false;
-        m.vy = JUMP_FORCE;
-        sound.jump();
+        const landPlatform = isOnPlatform(this.level.platforms, m.x, feetY, m.width);
+        if (landPlatform) {
+          m.y = getPlatformYAtX(landPlatform, m.x + m.width / 2) - m.height;
+          m.onGround = true;
+          m.vy = 0;
+        } else {
+          m.onGround = false;
+        }
       }
       return;
     }
@@ -287,16 +313,27 @@ export class GameLevel {
       if (m.hammerTimer <= 0) {
         m.hasHammer = false;
       }
+      if (m.animTimer % 8 < 4) {
+        m.walkFrame = 1;
+      } else {
+        m.walkFrame = 0;
+      }
     }
+  }
+
+  private get difficulty(): number {
+    return Math.min(5, Math.ceil(this.currentLevel / 4));
   }
 
   private spawnBarrels(): void {
     if (this.isLevel4()) return;
 
     this.barrelSpawnTimer++;
+    this.dkAnimTimer++;
     const spawnInterval = Math.max(60, 180 - this.difficulty * 20);
     if (this.barrelSpawnTimer >= spawnInterval) {
       this.barrelSpawnTimer = 0;
+      this.dkThrowFrame = 20;
       const dk = this.level.dkPosition;
       this.barrels.push({
         x: dk.x + 20, y: dk.y + 8,
@@ -304,8 +341,10 @@ export class GameLevel {
         vy: 0,
         onGround: false,
         width: 10, height: 10,
+        scored: false,
       });
     }
+    if (this.dkThrowFrame > 0) this.dkThrowFrame--;
   }
 
   private updateBarrels(sound: Sound): void {
@@ -352,7 +391,8 @@ export class GameLevel {
   }
 
   private updateFireballs(): void {
-    for (const f of this.fireballs) {
+    for (let i = this.fireballs.length - 1; i >= 0; i--) {
+      const f = this.fireballs[i];
       f.animTimer++;
       if (f.animTimer % 60 === 0) {
         f.vx = FIREBALL_SPEED * (this.mario.x > f.x ? 1 : -1);
@@ -361,6 +401,11 @@ export class GameLevel {
       f.x += f.vx;
       if (!f.onGround) f.vy += GRAVITY;
       f.y += f.vy;
+
+      if (f.y > 170 || f.x < -20 || f.x > SCREEN_WIDTH + 20) {
+        this.fireballs.splice(i, 1);
+        continue;
+      }
 
       const platform = isOnPlatform(this.level.platforms, f.x, f.y + f.height, f.width);
       if (platform && f.vy >= 0) {
@@ -377,6 +422,20 @@ export class GameLevel {
         } else {
           f.vx = -f.vx;
         }
+      }
+    }
+  }
+
+  private updateCementPies(): void {
+    if (!this.isLevel2()) return;
+    const conveyors = (this.level as any).conveyors as Conveyor[];
+    if (this.frameCount % 180 === 0 && this.cementPies.length < 4) {
+      const pie = spawnCementPie(conveyors);
+      if (pie) this.cementPies.push(pie);
+    }
+    for (let i = this.cementPies.length - 1; i >= 0; i--) {
+      if (!updateCementPie(this.cementPies[i], conveyors)) {
+        this.cementPies.splice(i, 1);
       }
     }
   }
@@ -400,7 +459,8 @@ export class GameLevel {
 
       if (!this.mario.onGround && this.mario.vy > 0 &&
           this.mario.y + this.mario.height < b.y + 4 &&
-          Math.abs(this.mario.x - b.x) < 16) {
+          Math.abs(this.mario.x - b.x) < 16 && !b.scored) {
+        b.scored = true;
         this.score += 100;
         sound.score();
         continue;
@@ -421,6 +481,14 @@ export class GameLevel {
         continue;
       }
       if (rectsOverlap(mRect, fRect)) {
+        this.die(sound);
+        return;
+      }
+    }
+
+    for (const pie of this.cementPies) {
+      const pRect: Rect = { x: pie.x, y: pie.y, width: pie.width, height: pie.height };
+      if (rectsOverlap(mRect, pRect)) {
         this.die(sound);
         return;
       }
@@ -474,7 +542,8 @@ export class GameLevel {
     renderer.drawSprite(PAULINE_SPRITE, PAULINE_PALETTE, p.x, p.y);
 
     const dk = this.level.dkPosition;
-    renderer.drawSprite(DK_SPRITE, DK_PALETTE, dk.x, dk.y);
+    const dkDrawX = dk.x + (this.dkThrowFrame > 0 ? (this.dkThrowFrame % 4 < 2 ? -2 : 2) : 0);
+    renderer.drawSprite(DK_SPRITE, DK_PALETTE, dkDrawX, dk.y);
 
     for (const b of this.barrels) {
       renderer.drawSprite(BARREL_SPRITE, BARREL_PALETTE, b.x, b.y);
@@ -482,6 +551,10 @@ export class GameLevel {
 
     for (const f of this.fireballs) {
       renderer.drawSprite(FIREBALL_SPRITE, FIREBALL_PALETTE, f.x, f.y);
+    }
+
+    for (const pie of this.cementPies) {
+      renderCementPie(renderer, pie);
     }
 
     this.renderMario(renderer);

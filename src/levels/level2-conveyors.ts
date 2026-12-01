@@ -59,13 +59,41 @@ export function renderConveyors(renderer: Renderer, conveyors: Conveyor[], frame
     const offset = Math.floor(frame * c.speed * c.direction) % 8;
     for (let x = c.x; x < c.x + c.width; x++) {
       const pattern = ((x + offset) % 8) < 4;
-      renderer.fillRect(x, c.y, 1, 2, pattern ? COLORS.YELLOW : COLORS.ORANGE);
+      renderer.fillRect(x, c.y, 1, 2, pattern ? COLORS.GIRDER : COLORS.GIRDER_DARK);
     }
-    const arrowChar = c.direction > 0 ? '>' : '<';
     for (let ax = c.x + 10; ax < c.x + c.width - 10; ax += 30) {
       renderer.fillRect(ax, c.y - 1, 4, 1, COLORS.WHITE);
     }
   }
+}
+
+export function spawnCementPie(conveyors: Conveyor[]): CementPie | null {
+  if (conveyors.length === 0) return null;
+  const c = conveyors[Math.floor(Math.random() * conveyors.length)];
+  return {
+    x: c.direction > 0 ? c.x : c.x + c.width - 8,
+    y: c.y - 8,
+    vx: c.direction * c.speed * 2,
+    vy: 0,
+    onConveyor: true,
+    width: 8,
+    height: 8,
+  };
+}
+
+export function updateCementPie(pie: CementPie, conveyors: Conveyor[]): boolean {
+  pie.x += pie.vx;
+  if (pie.x < -10 || pie.x > SCREEN_WIDTH + 10) return false;
+  const conv = getConveyorAt(conveyors, pie.x + pie.width / 2, pie.y + pie.height);
+  if (conv) {
+    pie.vx = conv.direction * conv.speed * 2;
+  }
+  return true;
+}
+
+export function renderCementPie(renderer: Renderer, pie: CementPie): void {
+  renderer.fillRect(pie.x, pie.y, pie.width, pie.height, COLORS.GIRDER);
+  renderer.fillRect(pie.x + 1, pie.y + 1, pie.width - 2, pie.height - 2, COLORS.GIRDER_DARK);
 }
 
 export function getConveyorAt(conveyors: Conveyor[], x: number, y: number): Conveyor | null {

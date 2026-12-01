@@ -3,3 +3,4 @@ dist/
 *.gba
 baseline/framebuffer.bin
 baseline/vram.bin
+baseline-gameplay/
