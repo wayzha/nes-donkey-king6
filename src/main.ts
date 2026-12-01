@@ -257,11 +257,42 @@ class Game {
     r.clear();
 
     if (this.bgTilemap) {
+      // Update DK tiles in background tilemap
+      this.updateDKTiles();
       r.drawTilemap(this.bgTilemap, 0, 0);
     }
 
     r.renderOam(this.gs);
     r.flush();
+  }
+
+  /** Write DK's current animation frame tiles into the background tilemap.
+   *  DK occupies nametable starting at row 4, col 13.
+   *  Header byte 0x46: low nibble = 6 (number of vertical strips/columns),
+   *  high nibble = 4 (tiles per strip/rows). Data is column-major.
+   *  NES writes each strip vertically (DrawVert), advancing 1 col per strip. */
+  private updateDKTiles(): void {
+    if (!this.bgTilemap) return;
+    const tilemap = getDKTilemap(this.gs.kongGFXFrameCode);
+    const DK_ROW = 4;
+    // DK VRAM position per phase: DATA_C608 gives low byte of $20XX
+    // Phase 25M: $2084 → offset 0x84=132 → row=4, col=4
+    // Phase 100M: $208D → offset 0x8D=141 → row=4, col=13
+    const DK_COL = this.gs.phaseNo === Phase_100M ? 13 : 4;
+    const NUM_STRIPS = 6;  // columns (low nibble of 0x46)
+    const TILES_PER_STRIP = 4;  // rows (high nibble of 0x46)
+    for (let strip = 0; strip < NUM_STRIPS; strip++) {
+      for (let row = 0; row < TILES_PER_STRIP; row++) {
+        const tileIdx = tilemap[1 + strip * TILES_PER_STRIP + row];
+        const bgRow = this.bgTilemap[DK_ROW + row];
+        if (!bgRow) continue;
+        const entry = bgRow[DK_COL + strip];
+        if (entry) {
+          entry.tile = tileIdx;
+          entry.palette = 1; // DK uses BG palette 1 (brown/orange)
+        }
+      }
+    }
   }
 
   run(): void {
